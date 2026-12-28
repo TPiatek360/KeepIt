@@ -1,4 +1,6 @@
-const CACHE_NAME = 'keepit-pro-v8-looks';
+const CACHE_NAME = 'keepit-pro-v9-share-target';
+// Things shared from other apps wait here until they are in a note (see utils.js)
+const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
     '/',
     '/index.html',
@@ -41,7 +43,7 @@ self.addEventListener('activate', event => {
         caches.keys().then(cacheNames => {
             return Promise.all(
                 cacheNames.map(cacheName => {
-                    if (cacheName !== CACHE_NAME) {
+                    if (cacheName !== CACHE_NAME && cacheName !== SHARE_CACHE) {
                         console.log('Deleting old cache:', cacheName);
                         return caches.delete(cacheName);
                     }
@@ -52,7 +54,38 @@ self.addEventListener('activate', event => {
     self.clients.claim(); // Take control of all clients immediately
 });
 
+// Android's share menu sends shared text and pictures here as a form. Keep them on the device
+// first, then open the app, so nothing is lost if it is offline or signed out.
+const receiveShare = async (request) => {
+    try {
+        const form = await request.formData();
+        const files = form.getAll('images').filter(f => typeof f !== 'string' && f.size > 0);
+        const id = `share${Date.now()}${Math.random().toString(36).slice(2, 10)}`;
+        const cache = await caches.open(SHARE_CACHE);
+        await Promise.all(files.map((file, i) => cache.put(`/shared/${id}/${i}`, new Response(file, {
+            headers: { 'Content-Type': file.type || 'image/jpeg' }
+        }))));
+        // Written last: an entry without it is incomplete and never read
+        await cache.put(`/shared/${id}/info`, new Response(JSON.stringify({
+            id,
+            title: form.get('title') || '',
+            text: form.get('text') || '',
+            url: form.get('url') || '',
+            fileNames: files.map(f => f.name || 'image')
+        })));
+        return Response.redirect('/?action=shared', 303);
+    } catch (err) {
+        console.error('Could not keep the shared item:', err);
+        return Response.redirect('/?action=share-failed', 303);
+    }
+};
+
 self.addEventListener('fetch', event => {
+    if (event.request.method === 'POST' && new URL(event.request.url).pathname === '/share-target') {
+        event.respondWith(receiveShare(event.request));
+        return;
+    }
+
     // Network-First Strategy for HTML/Navigation
     if (event.request.mode === 'navigate') {
         event.respondWith(
@@ -65,6 +98,10 @@ self.addEventListener('fetch', event => {
     } else {
         const url = new URL(event.request.url);
         const isLocalAsset = url.origin === self.location.origin && (url.pathname.startsWith('/js/') || url.pathname.startsWith('/css/') || url.pathname === '/index.html');
+
+        // Firestore's live connection is an endless response. Caching it would keep the connection
+        // open after the page is gone, until new ones (and so saves) are stuck waiting.
+        if (url.pathname.startsWith('/google.firestore.')) return;
 
         if (event.request.method !== 'GET') {
             return event.respondWith(fetch(event.request));

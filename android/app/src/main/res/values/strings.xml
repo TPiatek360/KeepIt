@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KeepIt</string>
+    <string name="site_url" translatable="false">https://test-6826a.web.app/</string>
+    <string name="asset_statements" translatable="false">
+        [{ \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+           \"target\": { \"namespace\": \"web\", \"site\": \"https://test-6826a.web.app\" } }]
+    </string>
+    <!-- Must match share_target in public/manifest.json, with a full address as the action -->
+    <string name="share_target" translatable="false">
+        { \"action\": \"https://test-6826a.web.app/share-target\",
+          \"method\": \"POST\",
+          \"enctype\": \"multipart/form-data\",
+          \"params\": {
+            \"title\": \"title\",
+            \"text\": \"text\",
+            \"files\": [{ \"name\": \"images\", \"accept\": [\"image/*\"] }] } }
+    </string>
+</resources>

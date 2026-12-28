@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+// The signing key stays out of this public repository. signing.properties holds storeFile (relative
+// to that file), storePassword and keyAlias. Every update must be signed with the same key.
+def signingFile = file(System.getenv('KEEPIT_SIGNING') ?: "$rootDir/signing.properties")
+def signing = new Properties()
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace = 'com.tpiatek360.keepit'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'com.tpiatek360.keepit'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+    }
+    signingConfigs {
+        if (signingFile.exists()) {
+            release {
+                storeFile = new File(signingFile.parentFile, signing['storeFile'])
+                storePassword = signing['storePassword']
+                keyAlias = signing['keyAlias']
+                keyPassword = signing['storePassword']
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName('release')
+        }
+    }
+    testOptions.unitTests.includeAndroidResources = true
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}

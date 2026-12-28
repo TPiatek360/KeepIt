@@ -1020,9 +1020,9 @@ const ModalsContainer = () => {
 
 const App = () => {
     const { isAuthLoading, user } = useAuth();
-    const { notes, loading, handleViewNote } = window.useNotes();
+    const { notes, loading, handleViewNote, handleSaveNote } = window.useNotes();
     const { setEmbeddingQueue, isSemanticSearchEnabled } = window.useSmart();
-    const { setCurrentNote, setIsEditorOpen, setNoteHistory, isSidebarOpen, currentView } = useUI();
+    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView } = useUI();
     const { look } = useSettings();
     const handledQueryParamRef = React.useRef(false);
 
@@ -1033,28 +1033,33 @@ const App = () => {
         const action = params.get('action');
         const noteParam = params.get('note') || params.get('noteId');
 
-        if (action === 'create') {
+        // Older installs of the web app receive shares as plain title/text/url parameters
+        const isPlainShare = !action && !noteParam && (params.get('text') || params.get('url') || params.get('title'));
+        if (action === 'create' || isPlainShare) {
             handledQueryParamRef.current = true;
             const title = params.get('title') || '';
             const text = params.get('text') || '';
             const url = params.get('url') || '';
             const image = params.get('image') || '';
 
-            const contentParts = [];
-            if (text) contentParts.push(text);
-            if (url) contentParts.push(url);
-
             const attachments = image ? [{ type: 'image', url: image }] : [];
 
             setCurrentNote({
                 title,
-                content: contentParts.join('\n\n'),
+                content: window.joinSharedText(text, url),
                 tags: [],
                 shortId: window.generateShortId(),
                 attachments
             });
             setNoteHistory([]);
             setIsEditorOpen(true);
+            window.history.replaceState({}, document.title, window.location.pathname);
+            return;
+        }
+
+        if (action === 'shared' || action === 'share-failed') {
+            handledQueryParamRef.current = true;
+            if (action === 'share-failed') setToast({ message: "KeepIt couldn't read what you shared. Please share it again.", type: 'error' });
             window.history.replaceState({}, document.title, window.location.pathname);
             return;
         }
@@ -1077,6 +1082,43 @@ const App = () => {
             }
         }
     }, [user, notes, loading]);
+
+    // Turn things shared from other apps into notes: at start, and again once back online
+    const addSharedItemRef = React.useRef(null);
+    const isEditorOpenRef = React.useRef(isEditorOpen);
+    isEditorOpenRef.current = isEditorOpen;
+    addSharedItemRef.current = async ({ id, title, content, files }) => {
+        const attachments = [];
+        if (files.length > 0) {
+            if (!navigator.onLine) throw new Error('offline');
+            setToast({ message: files.length > 1 ? 'Adding the shared pictures...' : 'Adding the shared picture...', type: 'info' });
+            storage.maxUploadRetryTime = 30000; // The default keeps trying for 10 minutes
+            for (const [i, file] of files.entries()) {
+                const fileRef = ref(storage, `users/${user.uid}/${id}_${i}_${file.name}`);
+                const uploaded = await uploadBytes(fileRef, file);
+                attachments.push({ type: 'image', url: await getDownloadURL(uploaded.ref) });
+            }
+        }
+        const note = { id, title, content, tags: [], color: 'default', shortId: window.generateShortId(), attachments };
+        handleSaveNote({ ...note, isNew: true }, true); // Kept on the device at once, sent when possible
+        if (isEditorOpenRef.current) { // Don't pull the user out of a note they are writing
+            setToast({ message: 'What you shared was added as a new note.', type: 'success' });
+            return;
+        }
+        setCurrentNote(note);
+        setNoteHistory([]);
+        setIsEditorOpen(true);
+    };
+    React.useEffect(() => {
+        if (!user) return;
+        const addSharedItems = () => window.takeSharedItems(item => addSharedItemRef.current(item)).catch(err => {
+            console.error('Shared item not added yet:', err);
+            setToast({ message: "The shared picture couldn't be uploaded yet. KeepIt will try again when you're online.", type: 'warning' });
+        });
+        addSharedItems();
+        window.addEventListener('online', addSharedItems);
+        return () => window.removeEventListener('online', addSharedItems);
+    }, [user]);
 
     React.useEffect(() => {
         if (!user || !isSemanticSearchEnabled || notes.length === 0) return;

@@ -479,3 +479,40 @@ window.toggleListCollapse = (toggleEl) => {
         next = next.nextElementSibling;
     }
 };
+
+// --- Things shared from other apps (Android share menu) ---
+// The service worker keeps each shared item in this cache until it is in a note.
+const SHARE_CACHE = 'keepit-shared-items';
+
+// Android apps usually put a link in the text, often together with the page's title
+window.joinSharedText = (text, url) => {
+    const parts = [(text || '').trim()];
+    if (url && !parts[0].includes(url.trim())) parts.push(url.trim());
+    return parts.filter(Boolean).join('\n\n');
+};
+
+// Calls onItem({ id, title, content, files }) for each waiting item, oldest first.
+// An item is removed only once onItem has finished without an error. The others still get their
+// turn, so a picture waiting for a connection does not hold up shared text.
+window.takeSharedItems = async (onItem) => {
+    if (!('caches' in window) || !(await caches.has(SHARE_CACHE))) return;
+    const run = async () => {
+        const cache = await caches.open(SHARE_CACHE);
+        const infoKeys = (await cache.keys()).filter(req => req.url.endsWith('/info'));
+        let failure = null;
+        for (const key of infoKeys) try {
+            const info = await (await cache.match(key)).json();
+            const fileKeys = info.fileNames.map((_, i) => `/shared/${info.id}/${i}`);
+            const files = await Promise.all(fileKeys.map(async (fileKey, i) => {
+                const blob = await (await cache.match(fileKey)).blob();
+                return new File([blob], info.fileNames[i], { type: blob.type });
+            }));
+            await onItem({ id: info.id, title: info.title, content: window.joinSharedText(info.text, info.url), files });
+            await cache.delete(key);
+            await Promise.all(fileKeys.map(fileKey => cache.delete(fileKey)));
+        } catch (err) { failure = err; }
+        if (failure) throw failure;
+    };
+    // One tab at a time, so an item never becomes two notes
+    return navigator.locks ? navigator.locks.request(SHARE_CACHE, run) : run();
+};
