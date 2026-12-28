@@ -81,3 +81,39 @@ __pycache__/
 *backup*.json
 keepit_backup*.json
 *.export.json
+
+# Signing keys, passwords and account credentials (this repository is public)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+signing.properties
+keystore.properties
+*service-account*.json
+*serviceAccount*.json
+*adminsdk*.json
+client_secret*.json
+credentials.json
+token.json
+
+# Android builds and machine settings
+*.apk
+*.aab
+.gradle/
+android/**/build/
+local.properties
+
+# Databases, side files included
+*.sqlite-*
+*.sqlite3
+*.db-*
+
+# Editor and system leftovers
+.antigravitycli/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
