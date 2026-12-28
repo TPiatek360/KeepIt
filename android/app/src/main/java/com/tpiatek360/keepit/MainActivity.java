@@ -4,6 +4,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 
+import androidx.browser.customtabs.CustomTabsCallback;
+
 import com.google.androidbrowserhelper.trusted.LauncherActivity;
 
 /** Opens the KeepIt site full screen in Chrome's engine and hands it whatever was shared. */
@@ -31,6 +33,16 @@ public class MainActivity extends LauncherActivity {
         boolean isOwnSite = asked != null && "https".equals(asked.getScheme())
                 && site.getAuthority().equals(asked.getAuthority());
         return isOwnSite ? asked : site;
+    }
+
+    /**
+     * The library's own callback closes the app on purpose when Chrome reports a problem, such as
+     * not yet having confirmed that the app belongs to the site. This one ignores such reports, so
+     * the worst case is an address bar or Chrome's own error page.
+     */
+    @Override
+    protected CustomTabsCallback getCustomTabsCallback() {
+        return new CustomTabsCallback();
     }
 
     private Uri addressForSharedText(Intent intent) {
