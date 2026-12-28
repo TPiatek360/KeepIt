@@ -10,9 +10,11 @@ const SORT_OPTIONS = [
     { value: 'title_desc', label: 'Title (Z-A)' },
 ];
 
-const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) => {
-    if (notesList.length === 0) return null;
-    
+const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections, isSearching }) => {
+    const [isHidden, setIsHidden] = React.useState(() => localStorage.getItem('pinnedCollapsed') === 'true');
+    const toggleHidden = () => { localStorage.setItem('pinnedCollapsed', !isHidden); setIsHidden(!isHidden); };
+    const showNotes = isSearching || !isHidden; // A search must never hide a match
+
     const columns = React.useMemo(() => {
         const cols = Array.from({ length: colCount }, () => []);
         const colHeights = Array.from({ length: colCount }, () => 0);
@@ -37,10 +39,21 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) =>
         return cols;
     }, [notesList, colCount]);
 
+    if (notesList.length === 0) return null;
+
     return (
         <div className="mb-8">
-            <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1 flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</h3>
-            <div className="k-cols flex gap-4 items-start flex-wrap">
+            <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1">
+                {isSearching ? (
+                    <span className="flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</span>
+                ) : (
+                    <button onClick={toggleHidden} aria-expanded={showNotes} title={showNotes ? 'Hide pinned notes' : 'Show pinned notes'} className="w-full py-3.5 -my-3.5 flex items-center gap-2 font-bold uppercase tracking-widest text-left hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                        <Icons.PinFilled size={12} /> Pinned{!showNotes && ` (${notesList.length})`}
+                        <Icons.ChevronDown size={14} className={`transition-transform duration-200 ${showNotes ? '' : '-rotate-90'}`} />
+                    </button>
+                )}
+            </h3>
+            {showNotes && <div className="k-cols flex gap-4 items-start flex-wrap">
                 {columns.map((colNotes, colIdx) => (
                     <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
                         {colNotes.map(n => (
@@ -48,7 +61,7 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) =>
                         ))}
                     </div>
                 ))}
-            </div>
+            </div>}
         </div>
     );
 };
@@ -929,7 +942,7 @@ const MainContent = () => {
                         </div>
                     ) : (
                         <div className="pb-20">
-                            <PinnedSection notesList={pinnedNotes} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
+                            <PinnedSection isSearching={!!debouncedSearchQuery} notesList={pinnedNotes} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                             <OthersSection notesList={otherNotes} showHeader={pinnedNotes.length > 0} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                             <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
