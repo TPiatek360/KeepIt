@@ -268,6 +268,7 @@ const SettingsProvider = ({ children }) => {
     const [snapshots, setSnapshots] = React.useState([]);
     
     const isSyncingFromServer = React.useRef(false);
+    const settingsLoaded = React.useRef(false); // Until the saved settings arrive, this device must not overwrite them
 
     const handleAddRelationshipType = async (newType) => {
         if (!user) return;
@@ -318,7 +319,9 @@ const SettingsProvider = ({ children }) => {
     React.useEffect(() => {
         if (!user) return;
         const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general');
+        settingsLoaded.current = false;
         const unsubSettings = onSnapshot(settingsRef, (docSnap) => {
+            if (docSnap.exists() || !docSnap.metadata.fromCache) settingsLoaded.current = true;
             if (docSnap.exists()) {
                 isSyncingFromServer.current = true;
                 const data = docSnap.data();
@@ -386,6 +389,7 @@ const SettingsProvider = ({ children }) => {
             localStorage.setItem('maxColumns', maxColumns);
             localStorage.setItem('maxRecentTags', maxRecentTags);
             localStorage.setItem('maxFavoriteTags', maxFavoriteTags);
+            if (!settingsLoaded.current) return;
             setDoc(settingsRef, { 
                 theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
                 cardBrightness, borderBrightness, textWrap, matchHeight, 
