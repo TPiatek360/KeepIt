@@ -1,10 +1,11 @@
-const CACHE_NAME = 'keepit-pro-v7-note-loss-fixes';
+const CACHE_NAME = 'keepit-pro-v8-looks';
 const urlsToCache = [
     '/',
     '/index.html',
     '/manifest.json',
     '/pwa-icon.png',
     '/css/style.css',
+    '/css/looks.css',
     '/js/firebase-init.js',
     '/js/utils.js',
     '/js/contexts.js',

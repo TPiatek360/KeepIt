@@ -204,6 +204,8 @@ const AuthProvider = ({ children }) => {
 const SettingsProvider = ({ children }) => {
     const { user } = React.useContext(AuthContext);
     const [theme, setTheme] = React.useState(() => localStorage.getItem('theme') || 'system');
+    const [look, setLook] = React.useState(() => localStorage.getItem('look') || 'classic'); // 'classic', 'quiet', 'sticky', 'split'
+    const [smallSubtags, setSmallSubtags] = React.useState(() => localStorage.getItem('smallSubtags') === 'true');
     const [pinnedTags, setPinnedTags] = React.useState([]);
     const [lockedTags, setLockedTags] = React.useState([]);
     const [excludedTags, setExcludedTags] = React.useState([]);
@@ -303,6 +305,15 @@ const SettingsProvider = ({ children }) => {
         }
     }, [theme]);
 
+    // --- Apply Look (all styling lives in css/looks.css) ---
+    React.useLayoutEffect(() => {
+        const root = window.document.documentElement;
+        root.setAttribute('data-look', look);
+        root.classList.toggle('small-subtags', smallSubtags);
+        localStorage.setItem('look', look);
+        localStorage.setItem('smallSubtags', smallSubtags);
+    }, [look, smallSubtags]);
+
     // 1. Sync FROM server
     React.useEffect(() => {
         if (!user) return;
@@ -312,6 +323,8 @@ const SettingsProvider = ({ children }) => {
                 isSyncingFromServer.current = true;
                 const data = docSnap.data();
                 if (data.theme) setTheme(data.theme);
+                if (data.look) setLook(data.look);
+                if (data.smallSubtags !== undefined) setSmallSubtags(data.smallSubtags);
                 if (data.pinnedTags) setPinnedTags(data.pinnedTags);
                 if (data.lockedTags) setLockedTags(data.lockedTags);
                 if (data.excludedTags) setExcludedTags(data.excludedTags);
@@ -374,14 +387,14 @@ const SettingsProvider = ({ children }) => {
             localStorage.setItem('maxRecentTags', maxRecentTags);
             localStorage.setItem('maxFavoriteTags', maxFavoriteTags);
             setDoc(settingsRef, { 
-                theme, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
+                theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
                 cardBrightness, borderBrightness, textWrap, matchHeight, 
                 checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns,
                 recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags
             }, { merge: true }).catch(console.error);
         }, 500); 
         return () => clearTimeout(timer);
-    }, [user, theme, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
+    }, [user, theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
 
     const tagChildren = React.useMemo(() => {
         const children = {};
@@ -576,7 +589,7 @@ const SettingsProvider = ({ children }) => {
 
     return (
         <SettingsContext.Provider value={{
-            theme, setTheme, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
+            theme, setTheme, look, setLook, smallSubtags, setSmallSubtags, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
             knownTags, setKnownTags, tagParents, setTagParents, tagChildren, tagOrders, setTagOrders,
             tagLayout, setTagLayout, userPin, setUserPin, fontSize, setFontSize, fontFamily, setFontFamily,
             previewLineLimit, setPreviewLineLimit,

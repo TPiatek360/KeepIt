@@ -729,6 +729,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     };
     const saveDraftRef = React.useRef(saveDraft);
     saveDraftRef.current = saveDraft;
+    // In the split look another note can be opened without closing this one first
+    window.saveOpenNote = () => { if (isOpen) saveBeforeLeavingRef.current(); };
 
     // Autosave: 1.5s after the last change, or every 8s during non-stop typing
     React.useEffect(() => {
@@ -2097,9 +2099,9 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     if (!isOpen) return null;
 
     return (
-        <div className={`fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 transition-opacity duration-200 ${isClosing ? 'opacity-0' : 'opacity-100'}`}>
-            <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-backdrop" onClick={handleInternalSaveAndClose} />
-            <div className={`relative w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-entry transition-all duration-300 ${isClosing ? 'scale-95 opacity-0' : 'scale-100'}`}>
+        <div data-note={color} className={`k-editor fixed inset-0 z-[60] flex items-center justify-center p-4 sm:p-6 transition-opacity duration-200 ${isClosing ? 'opacity-0' : 'opacity-100'}`}>
+            <div className="k-backdrop absolute inset-0 bg-black/60 backdrop-blur-sm animate-backdrop" onClick={handleInternalSaveAndClose} />
+            <div className={`k-sheet relative w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-modal-entry transition-all duration-300 ${isClosing ? 'scale-95 opacity-0' : 'scale-100'}`}>
                 <style>{`
                     .task-delete {
                         display: flex;
@@ -2129,10 +2131,10 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                         opacity: 1;
                     }
                 `}</style>
-                <div className={`absolute inset-0 ${colorTheme.bg}`} style={{ filter: `saturate(${saturation}) brightness(${cardBrightness})` }} />
-                <div className={`absolute inset-0 rounded-2xl border-2 pointer-events-none z-20 ${colorTheme.border}`} style={{ filter: `brightness(${borderBrightness})` }} />
+                <div className={`k-note-bg absolute inset-0 ${colorTheme.bg}`} style={{ filter: `saturate(${saturation}) brightness(${cardBrightness})` }} />
+                <div className={`k-note-line absolute inset-0 rounded-2xl border-2 pointer-events-none z-20 ${colorTheme.border}`} style={{ filter: `brightness(${borderBrightness})` }} />
 
-                <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100/50 dark:border-gray-700/50 bg-white/30 dark:bg-black/10 relative z-10">
+                <div className="k-editor-top flex items-center justify-between px-4 py-3 border-b border-gray-100/50 dark:border-gray-700/50 bg-white/30 dark:bg-black/10 relative z-10">
                     <div className="flex items-center gap-1">
                         {canGoBack && <button onClick={handleBackInternal} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors text-gray-600 dark:text-gray-400" title="Go Back"><Icons.ArrowLeft size={20} /></button>}
                         <button onClick={handleInternalSaveAndClose} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors text-gray-600 dark:text-gray-400" title="Close (changes are saved automatically)"><Icons.X size={20} /></button>
@@ -2331,7 +2333,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                     </div>
                 </div>
 
-                <div className="p-3 border-t border-gray-100/50 dark:border-gray-700/50 bg-white/30 dark:bg-black/10 relative z-10 flex flex-col gap-3">
+                <div className="k-editor-tools p-3 border-t border-gray-100/50 dark:border-gray-700/50 bg-white/30 dark:bg-black/10 relative z-10 flex flex-col gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                         <button onClick={() => setShowColorPicker(!showColorPicker)} className="p-2 text-gray-500 hover:bg-black/5 dark:hover:bg-white/10 rounded-full" title="Color"><Icons.Palette size={18} /></button>
                         {showColorPicker && <div className="absolute bottom-full left-0 mb-2 z-50"><ColorPicker selectedColor={color} onSelect={(c) => { setColor(c); setShowColorPicker(false); }} /></div>}

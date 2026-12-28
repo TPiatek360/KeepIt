@@ -139,6 +139,7 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
         isSemanticSearchEnabled, setIsSemanticSearchEnabled, isAutoTaggingEnabled, setIsAutoTaggingEnabled, isOcrEnabled, setIsOcrEnabled,
         ollamaStatus, checkOllama
     } = window.useSmart();
+    const { look, setLook, smallSubtags, setSmallSubtags } = window.useSettings();
     const [activeTab, setActiveTab] = React.useState('appearance');
     const [editingTag, setEditingTag] = React.useState(null);
     const [editValue, setEditValue] = React.useState('');
@@ -312,6 +313,23 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
                  <div className="p-6 overflow-y-auto flex-1 relative z-10 custom-scrollbar">
                      {activeTab === 'appearance' ? (
                          <div className="space-y-6">
+                             <div>
+                                <h4 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Look</h4>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                    {[['classic', 'Classic'], ['quiet', 'Quiet'], ['sticky', 'Sticky'], ['split', 'Split']].map(([id, label]) => (
+                                        <button key={id} onClick={() => setLook(id)} aria-pressed={look === id} className={`p-3 rounded-xl border-2 text-xs font-medium transition-all ${look === id ? 'border-slate-500 bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 dark:border-slate-500' : 'border-gray-100 dark:border-gray-700 text-gray-500 dark:text-gray-400'}`}>{label}</button>
+                                    ))}
+                                </div>
+                             </div>
+                             <div className="flex items-center justify-between">
+                                 <div className="flex flex-col">
+                                     <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Smaller sub-tags</span>
+                                     <span className="text-xs text-gray-400">Shrink nested tags in the sidebar, level by level</span>
+                                 </div>
+                                 <button role="switch" aria-checked={smallSubtags} aria-label="Smaller sub-tags" onClick={() => setSmallSubtags(!smallSubtags)} className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${smallSubtags ? 'bg-slate-700 dark:bg-slate-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                                     <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${smallSubtags ? 'translate-x-6' : 'translate-x-1'}`} />
+                                 </button>
+                             </div>
                              <div>
                                 <h4 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Theme</h4>
                                 <div className="grid grid-cols-3 gap-3">
