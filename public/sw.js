@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v8-share-target';
+const CACHE_NAME = 'keepit-pro-v9-share-target';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
@@ -7,6 +7,7 @@ const urlsToCache = [
     '/manifest.json',
     '/pwa-icon.png',
     '/css/style.css',
+    '/css/looks.css',
     '/js/firebase-init.js',
     '/js/utils.js',
     '/js/contexts.js',

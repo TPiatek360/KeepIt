@@ -40,11 +40,11 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) =>
     return (
         <div className="mb-8">
             <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1 flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</h3>
-            <div className="flex gap-4 items-start flex-wrap">
+            <div className="k-cols flex gap-4 items-start flex-wrap">
                 {columns.map((colNotes, colIdx) => (
-                    <div key={colIdx} className="flex-1 flex flex-col gap-4 min-w-[250px]">
+                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
                         {colNotes.map(n => (
-                            <VirtualNoteCard key={n.id} note={n} {...cardProps} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
+                            <VirtualNoteCard key={n.id} note={n} {...cardProps} isActive={cardProps.activeId === n.id} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
                         ))}
                     </div>
                 ))}
@@ -83,11 +83,11 @@ const OthersSection = ({ notesList, showHeader, colCount, cardProps, collapsedSe
     return (
         <div>
             {showHeader && <h3 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-3 pl-1">Others</h3>}
-            <div className="flex gap-4 items-start flex-wrap">
+            <div className="k-cols flex gap-4 items-start flex-wrap">
                 {columns.map((colNotes, colIdx) => (
-                    <div key={colIdx} className="flex-1 flex flex-col gap-4 min-w-[250px]">
+                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
                         {colNotes.map(n => (
-                            <VirtualNoteCard key={n.id} note={n} {...cardProps} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
+                            <VirtualNoteCard key={n.id} note={n} {...cardProps} isActive={cardProps.activeId === n.id} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
                         ))}
                     </div>
                 ))}
@@ -135,13 +135,14 @@ const TagArchivedSection = ({ archivedNotes, colCount, cardProps, collapsedSecti
             {showArchivedForTag && (
                 <div className="flex gap-4 items-start flex-wrap animate-fade-in">
                     {columns.map((colNotes, colIdx) => (
-                        <div key={colIdx} className="flex-1 flex flex-col gap-4 min-w-[250px]">
+                        <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
                             {colNotes.map(n => (
                                 <VirtualNoteCard 
                                     key={n.id} 
                                     note={n} 
                                     {...cardProps} 
                                     isLocked={cardProps.isLocked(n)} 
+                                    isActive={cardProps.activeId === n.id}
                                     isArchived={n.isArchived} 
                                     collapsedLines={collapsedSections[n.id] || new Set()} 
                                 />
@@ -182,15 +183,16 @@ const TagGroupedView = ({ notes, colCount, cardProps, collapsedSections }) => {
                         <Icons.Tag size={12} /> {tag === 'untagged' ? 'Untagged' : `#${tag}`} 
                         <span className="ml-2 text-[10px] text-gray-400 font-medium">({notesList.length})</span>
                     </h3>
-                    <div className="flex gap-4 items-start flex-wrap">
+                    <div className="k-cols flex gap-4 items-start flex-wrap">
                         {Array.from({ length: colCount }).map((_, colIdx) => (
-                            <div key={colIdx} className="flex-1 flex flex-col gap-4 min-w-[250px]">
+                            <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
                                 {notesList.filter((_, i) => i % colCount === colIdx).map(n => (
                                     <VirtualNoteCard 
                                         key={`${tag}-${n.id}`} 
                                         note={n} 
                                         {...cardProps} 
                                         isLocked={cardProps.isLocked(n)} 
+                                    isActive={cardProps.activeId === n.id}
                                         isArchived={n.isArchived} 
                                         collapsedLines={collapsedSections[n.id] || new Set()} 
                                     />
@@ -204,7 +206,52 @@ const TagGroupedView = ({ notes, colCount, cardProps, collapsedSections }) => {
     );
 };
 
-const Header = () => {
+const VIEW_TYPES = [
+    ['all', 'All types'], ['reminder', 'Reminders'], ['list', 'Lists'], ['image', 'Images'], ['audio', 'Audio'], ['link', 'Links']
+];
+
+// Header used by every look except Classic: search stays visible and the rest sits in one labelled menu
+const SimpleHeader = () => {
+    const { isSidebarOpen, setIsSidebarOpen, searchQuery, setSearchQuery, typeFilter, setTypeFilter, isCollapsed, setIsCollapsed, sortOrder, setSortOrder, setIsSettingsOpen } = useUI();
+    const { mobileLayout, setMobileLayout, look } = useSettings();
+    const [open, setOpen] = React.useState(false);
+    const menuRef = React.useRef(null);
+    React.useEffect(() => {
+        if (!open) return;
+        const close = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !menuRef.current?.contains(e.target)) setOpen(false); };
+        document.addEventListener('mousedown', close);
+        document.addEventListener('keydown', close);
+        return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+    }, [open]);
+    const changed = typeFilter !== 'all' || isCollapsed;
+
+    return (
+        <header className="k-head">
+            <button className="k-icon-btn" onClick={() => setIsSidebarOpen(!isSidebarOpen)} aria-label={isSidebarOpen ? 'Hide sidebar' : 'Show sidebar'}><Icons.Menu size={20} /></button>
+            <label className="k-search">
+                <Icons.Search size={18} />
+                <input id="k-search" type="text" placeholder="Search notes" aria-label="Search notes" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+                {searchQuery && <button onClick={() => setSearchQuery('')} aria-label="Clear search"><Icons.X size={16} /></button>}
+            </label>
+            <div className="k-view" ref={menuRef}>
+                <button className="k-view-btn" data-changed={changed || undefined} aria-expanded={open} onClick={() => setOpen(!open)}>View <Icons.ChevronDown size={14} /></button>
+                {open && (
+                    <div className="k-menu">
+                        <label>Sort by<select id="k-sort" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)}>{SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+                        <label>Show<select id="k-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>{VIEW_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                        <label className="k-check"><input id="k-collapse" type="checkbox" checked={isCollapsed} onChange={() => setIsCollapsed(!isCollapsed)} /> Titles only</label>
+                        {look !== 'split' && <label className="k-check k-phone-only"><input id="k-two" type="checkbox" checked={mobileLayout === 'grid-2'} onChange={() => setMobileLayout(mobileLayout === 'grid-1' ? 'grid-2' : 'grid-1')} /> Two columns</label>}
+                    </div>
+                )}
+            </div>
+            <button className="k-icon-btn" onClick={() => setIsSettingsOpen(true)} aria-label="Settings"><Icons.Settings size={20} /></button>
+        </header>
+    );
+};
+
+const Header = () => useSettings().look === 'classic' ? <ClassicHeader /> : <SimpleHeader />;
+
+const ClassicHeader = () => {
     const { 
         isSidebarOpen, setIsSidebarOpen, searchQuery, setSearchQuery,
         typeFilter, setTypeFilter, isCollapsed, setIsCollapsed,
@@ -379,7 +426,7 @@ const Sidebar = () => {
     };
 
     return (
-        <div className={`${isSidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full opacity-0'} fixed md:static inset-y-0 left-0 z-50 bg-white dark:bg-gray-850 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out flex flex-col overflow-hidden`}>
+        <div className={`k-sidebar ${isSidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full opacity-0'} fixed md:static inset-y-0 left-0 z-50 bg-white dark:bg-gray-850 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out flex flex-col overflow-hidden`}>
             <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between"><div className="flex items-center gap-2 font-bold text-lg tracking-tight dark:text-white"><div className="w-6 h-6 bg-yellow-400 rounded flex items-center justify-center"><span className="text-yellow-900 text-xs">K</span></div>KeepIt</div><button onClick={() => setIsSidebarOpen(false)} className="md:hidden p-1 text-gray-400"><Icons.X size={20}/></button></div>
             <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
                 <div className="space-y-1 mb-6">
@@ -601,7 +648,7 @@ const MainContent = () => {
     const { 
         lockedTags, saturation, cardBrightness, borderBrightness, matchHeight, 
         checklistPadding, bulletPadding, previewLineLimit, globalPreviewLineLimit, getAllDescendants, excludedTags, mobileLayout, linkOpenBehavior, setLinkOpenBehavior,
-        maxColumns, setMaxColumns,
+        maxColumns, setMaxColumns, look,
         knownTags, tagParents, tagLayout, savedViewport, snapshots, relationshipTypes,
         handleSaveTagLayout, handleBatchSaveLayout, handleSaveSnapshot, handleLoadSnapshot, handleDeleteSnapshot,
         handleMoveTag, handleUpdateRelationship
@@ -648,7 +695,7 @@ const MainContent = () => {
     else colCount = mobileLayout === 'grid-2' ? 2 : 1;
 
     // Further cap by user preference if they set it lower than responsive default
-    colCount = Math.min(colCount, maxColumns);
+    colCount = look === 'split' ? 1 : Math.min(colCount, maxColumns);
 
     const filteredNotes = React.useMemo(() => {
         const parseSearch = (q) => {
@@ -741,11 +788,13 @@ const MainContent = () => {
 
     const cardProps = {
         allNotes: notes, checklistPadding, bulletPadding, saturation, cardBrightness, borderBrightness, matchHeight, isCollapsed,
+        activeId: look === 'split' && isEditorOpen ? currentNote?.id : null,
         onToggleSection: toggleSectionCollapse, previewLineLimit, globalPreviewLineLimit, onDismissAlarm: () => {}, onUnlockRequest: unlockSession,
         onEdit: (note) => { 
             if(note.tags?.some(t => lockedTags.includes(t)) && !isSessionUnlocked) {
                 unlockSession();
             } else { 
+                window.saveOpenNote?.();
                 // Check for fresher local version in localStorage pending buffer
                 const pendingKey = `pending_save_${note.id}`;
                 const localRaw = localStorage.getItem(pendingKey);
@@ -811,7 +860,7 @@ const MainContent = () => {
     }, [notes, selectedTags, currentView, excludedTags, getAllDescendants]);
 
     return (
-        <main className={`flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
+        <main data-view={currentView} className={`k-main flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
             {currentView === 'graph' ? (
                 <window.GraphView 
                     notes={filteredNotes} 
@@ -887,7 +936,7 @@ const MainContent = () => {
                     )}
                 </div>
             )}
-            {currentView === 'notes' && !isSelectMode && <button onClick={() => { setCurrentNote({ title: '', content: '', tags: [], shortId: window.generateShortId() }); setNoteHistory([]); setIsEditorOpen(true); }} className="fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
+            {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: [], shortId: window.generateShortId() }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
         </main>
     );
 };
@@ -973,7 +1022,8 @@ const App = () => {
     const { isAuthLoading, user } = useAuth();
     const { notes, loading, handleViewNote, handleSaveNote } = window.useNotes();
     const { setEmbeddingQueue, isSemanticSearchEnabled } = window.useSmart();
-    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast } = useUI();
+    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView } = useUI();
+    const { look } = useSettings();
     const handledQueryParamRef = React.useRef(false);
 
     React.useEffect(() => {
@@ -1093,11 +1143,12 @@ const App = () => {
     );
 
     return (
-        <div className="flex h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans overflow-hidden">
+        <div data-sidebar={isSidebarOpen ? 'open' : 'closed'} data-view={currentView} className="k-app flex h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans overflow-hidden">
             <Sidebar />
             <div className="flex-1 flex flex-col min-w-0 bg-gray-50 dark:bg-gray-900 h-full transition-colors duration-200">
                 <Header />
                 <MainContent />
+                {look === 'split' && currentView !== 'graph' && currentView !== 'stats' && <div className="k-pane">Pick a note to open it here</div>}
             </div>
             <ModalsContainer />
         </div>
