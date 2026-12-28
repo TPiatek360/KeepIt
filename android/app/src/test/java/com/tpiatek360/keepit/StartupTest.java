@@ -27,6 +27,9 @@ import android.support.customtabs.ICustomTabsCallback;
 import androidx.browser.trusted.TrustedWebActivityIntentBuilder;
 
 import com.google.androidbrowserhelper.trusted.DelegationService;
+import com.google.androidbrowserhelper.trusted.FocusActivity;
+import com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity;
+import com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -150,6 +153,15 @@ public class StartupTest {
         assertEquals("https://test-6826a.web.app/", opened.getDataString());
         assertNotNull(opened.getBundleExtra(TrustedWebActivityIntentBuilder.EXTRA_SHARE_DATA));
         assertNotNull(opened.getBundleExtra(TrustedWebActivityIntentBuilder.EXTRA_SHARE_TARGET));
+    }
+
+    /** Android refuses to start the app without the first one; the simulation does not notice. */
+    @Test
+    public void theLibrarysScreensAreDeclared() throws Exception {
+        for (Class<?> screen : new Class<?>[] {ManageDataLauncherActivity.class, FocusActivity.class,
+                NotificationPermissionRequestActivity.class}) {
+            assertNotNull(app.getPackageManager().getActivityInfo(new ComponentName(app, screen), 0));
+        }
     }
 
     @Test

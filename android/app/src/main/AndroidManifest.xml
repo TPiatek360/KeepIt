@@ -52,6 +52,22 @@
             </intent-filter>
         </activity>
 
+        <!-- The library's own screens. It does not declare them itself, and starting the app without
+             the first one crashes. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data
+                android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
+                android:value="@string/site_url" />
+        </activity>
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.FocusActivity"
+            android:exported="false" />
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"
+            android:exported="false" />
+
         <!-- Lets the site's notifications appear as KeepIt instead of Chrome -->
         <service
             android:name="com.google.androidbrowserhelper.trusted.DelegationService"
