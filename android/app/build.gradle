@@ -16,8 +16,8 @@ android {
         applicationId = 'com.tpiatek360.keepit'
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = '1.0'
+        versionCode = 4
+        versionName = '1.3'
     }
     signingConfigs {
         if (signingFile.exists()) {
@@ -40,5 +40,5 @@ android {
 dependencies {
     implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
     testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.robolectric:robolectric:4.16'
+    testImplementation 'org.robolectric:robolectric:4.18.1'
 }

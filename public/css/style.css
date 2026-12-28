@@ -101,6 +101,12 @@
 }
 body { -webkit-tap-highlight-color: transparent; }
 
+/* The page also fills the area behind the phone's own bars, so that they show the app's colour.
+   Everything in the app, pop-ups included, stays clear of them. */
+body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#root { contain: layout; }
+#root > .k-app { height: 100%; }
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 

@@ -30,19 +30,31 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     const colorTheme = NOTE_COLORS[note.color] || NOTE_COLORS.default;
 
     const [swipeOffset, setSwipeOffset] = React.useState(0);
-    const [isSwiping, setIsSwiping] = React.useState(false);
-    const touchStartRef = React.useRef(0);
+    const swipeRef = React.useRef(null); // { x, y, sideways, offset } while a finger is on the card
 
-    const handleTouchStart = (e) => { touchStartRef.current = e.touches[0].clientX; setIsSwiping(true); };
-    const handleTouchMove = (e) => {
-        if (!isSwiping) return;
-        const diff = e.touches[0].clientX - touchStartRef.current;
-        if (Math.abs(diff) < 150) setSwipeOffset(diff);
+    const handleTouchStart = (e) => {
+        if (e.touches.length > 1) return cancelSwipe();
+        swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, sideways: null, offset: 0 };
     };
+    const handleTouchMove = (e) => {
+        const swipe = swipeRef.current;
+        if (!swipe) return;
+        const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+        if (swipe.sideways === null) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
+            swipe.sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+        }
+        if (!swipe.sideways) return;
+        swipe.offset = Math.max(-150, Math.min(150, dx));
+        setSwipeOffset(swipe.offset);
+    };
+    // The browser cancels a touch when it takes it over, e.g. to scroll or to drag the card
+    const cancelSwipe = () => { swipeRef.current = null; setSwipeOffset(0); };
     const handleTouchEnd = () => {
-        if (swipeOffset > 100) { onDelete(note.id); window.vibrate && window.vibrate(50); }
-        else if (swipeOffset < -100) { onArchive(note); window.vibrate && window.vibrate(50); }
-        setSwipeOffset(0); setIsSwiping(false);
+        const offset = swipeRef.current?.offset || 0;
+        cancelSwipe();
+        if (offset > 100) { onDelete(note.id); window.vibrate && window.vibrate(50); }
+        else if (offset < -100) { onArchive(note); window.vibrate && window.vibrate(50); }
     };
 
     const handleDragStart = (e) => {
@@ -108,7 +120,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
             {swipeOffset > 0 && <div className="swipe-action-bg swipe-action-right opacity-50"><Icons.Trash size={20} /> Trash</div>}
             {swipeOffset < 0 && <div className="swipe-action-bg swipe-action-left opacity-50 ml-auto"><Icons.Archive size={20} /> Archive</div>}
             <div 
-                onClick={() => onEdit(note)} draggable="true" onDragStart={handleDragStart} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}
+                onClick={() => onEdit(note)} draggable="true" onDragStart={handleDragStart} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={cancelSwipe}
                 className={`k-card-face group relative rounded-xl border-2 shadow-sm hover:shadow-md transition-all cursor-pointer overflow-hidden flex flex-col ${matchHeight ? 'h-full' : ''} ${isDragOver ? 'border-slate-500 bg-slate-50' : 'border-transparent'} ${isAlarming ? 'animate-jiggle ring-4 ring-red-500 z-50' : ''}`}
                 style={{ transform: `translateX(${swipeOffset}px)` }}
             >

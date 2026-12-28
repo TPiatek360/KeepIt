@@ -289,8 +289,11 @@ const SettingsProvider = ({ children }) => {
             else if (t === 'midnight' || t === 'nord') { root.classList.add('dark'); root.setAttribute('data-theme', t); }
             else if (t === 'sepia') root.setAttribute('data-theme', t);
             
+            // Colours the phone's own bars
             const metaThemeColor = document.querySelector('meta[name="theme-color"]');
-            if (t === 'midnight') metaThemeColor?.setAttribute('content', '#000000');
+            const lookGround = look === 'classic' ? '' : getComputedStyle(root).getPropertyValue('--k-ground').trim();
+            if (lookGround) metaThemeColor?.setAttribute('content', lookGround);
+            else if (t === 'midnight') metaThemeColor?.setAttribute('content', '#000000');
             else if (t === 'sepia') metaThemeColor?.setAttribute('content', '#f8f1e3');
             else if (t === 'nord') metaThemeColor?.setAttribute('content', '#2e3440');
             else if (root.classList.contains('dark')) metaThemeColor?.setAttribute('content', '#111827');
@@ -304,7 +307,7 @@ const SettingsProvider = ({ children }) => {
             m.addEventListener('change', h);
             return () => m.removeEventListener('change', h);
         }
-    }, [theme]);
+    }, [theme, look]);
 
     // --- Apply Look (all styling lives in css/looks.css) ---
     React.useLayoutEffect(() => {
