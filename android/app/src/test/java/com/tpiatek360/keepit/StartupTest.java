@@ -40,7 +40,7 @@ import org.robolectric.shadows.ShadowPackageManager;
 
 /** Runs the whole start-up against a stand-in for Chrome, up to the moment Chrome is opened. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {26, 30, 34, 35, 36})
+@Config(sdk = {26, 30, 34, 35, 36, 37})
 public class StartupTest {
     private static final String CHROME = "com.android.chrome";
     private static final String CUSTOM_TABS = "android.support.customtabs.action.CustomTabsService";
