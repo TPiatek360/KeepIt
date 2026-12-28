@@ -271,7 +271,9 @@ body { -webkit-tap-highlight-color: transparent; }
 }
 
 /* Hide completed items when the container has the class */
-.editor-container.hide-completed .task-line[data-checked="true"] {
+.editor-container.hide-completed .task-line[data-checked="true"],
+.editor-container.hide-completed .completed-list,
+.editor-container.hide-completed .completed-separator {
     display: none;
 }
 

@@ -501,8 +501,47 @@ const SettingsProvider = ({ children }) => {
     };
     const handleRefreshTags = async () => { try { const snapshot = await getDocs(query(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'))); const allUsedTags = new Set(); snapshot.docs.forEach(doc => doc.data().tags?.forEach(t => allUsedTags.add(t))); await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { knownTags: Array.from(allUsedTags) }, { merge: true }); } catch (err) {} };
     
-    const handleBulkExport = async (notes) => { try { const settingsSnap = await getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general')); const a = document.createElement('a'); a.href = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({ settings: settingsSnap.data() || {}, notes }, null, 2)); a.download = `keepit_backup.json`; a.click(); } catch (err) {} };
-    const handleDriveBackup = async (notes) => { try { const settingsSnap = await getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general')); const provider = new GoogleAuthProvider(); provider.addScope('https://www.googleapis.com/auth/drive.file'); const result = await signInWithPopup(auth, provider); const body = `--foo\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name: `keepit_backup.json`, mimeType: 'application/json'})}\r\n--foo\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ settings: settingsSnap.data() || {}, notes })}\r\n--foo--`; await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Authorization': `Bearer ${GoogleAuthProvider.credentialFromResult(result).accessToken}`, 'Content-Type': 'multipart/related; boundary=foo' }, body }); if (window.setToast) window.setToast({ message: "Backup saved!", type: 'success' }); } catch (err) {} };
+    // Backups read every note from the server, whatever is on screen: active, archived and trashed
+    const collectBackup = async (loadedNotes) => {
+        const [settingsSnap, notesSnap] = await Promise.all([
+            getDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general')),
+            getDocs(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'))
+        ]);
+        if (notesSnap.metadata.fromCache) throw new Error('offline');
+        const own = notesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const ownIds = new Set(own.map(n => n.id));
+        const shared = (loadedNotes || []).filter(n => n._path && !ownIds.has(n.id)).map(({ _path, ...n }) => n);
+        return { settings: settingsSnap.data() || {}, notes: [...own, ...shared] };
+    };
+    const reportBackup = (message, type) => { if (window.setToast) window.setToast({ message, type }); };
+    const backupError = (err) => {
+        console.error('Backup failed:', err);
+        reportBackup(err.message === 'offline' ? 'Backup needs an internet connection. Nothing was saved.' : 'Backup failed. Nothing was saved.', 'error');
+    };
+    const handleBulkExport = async (notes) => {
+        try {
+            const backup = await collectBackup(notes);
+            const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'keepit_backup.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            reportBackup(`Backup downloaded: ${backup.notes.length} notes`, 'success');
+        } catch (err) { backupError(err); }
+    };
+    const handleDriveBackup = async (notes) => {
+        try {
+            const provider = new GoogleAuthProvider();
+            provider.addScope('https://www.googleapis.com/auth/drive.file');
+            const result = await signInWithPopup(auth, provider);
+            const backup = await collectBackup(notes);
+            const body = `--foo\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: 'keepit_backup.json', mimeType: 'application/json' })}\r\n--foo\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(backup)}\r\n--foo--`;
+            const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Authorization': `Bearer ${GoogleAuthProvider.credentialFromResult(result).accessToken}`, 'Content-Type': 'multipart/related; boundary=foo' }, body });
+            if (!response.ok) throw new Error(`Drive upload returned ${response.status}`);
+            reportBackup(`Backup saved to Drive: ${backup.notes.length} notes`, 'success');
+        } catch (err) { backupError(err); }
+    };
 
     const handlePinSubmit = async (enteredPin, mode, pendingLockTag, setIsSessionUnlocked, setIsPinModalOpen, setPendingLockTag) => {
         if (mode === 'create') {
@@ -559,15 +598,32 @@ const SettingsProvider = ({ children }) => {
     );
 };
 
+// --- Local write-ahead buffer ---
+// Every save is written to localStorage before it is sent, and removed once the server confirms it.
+// Keys starting with "_" and localSavedAt are bookkeeping and never reach Firestore.
+const PAGE_SESSION = window.generateShortId() + Date.now();
+const SERVER_TIME_FIELDS = ['updatedAt', 'createdAt', 'lastViewed', 'trashedAt'];
+const stripLocalFields = (data) => Object.fromEntries(
+    Object.entries(data).filter(([k, v]) => !k.startsWith('_') && k !== 'localSavedAt' && v !== undefined)
+);
+const readBuffer = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
+
 // --- Note Provider ---
 const NoteProvider = ({ children }) => {
     const { user } = React.useContext(AuthContext);
     const { currentView, setToast, setCurrentNote } = React.useContext(UIContext);
-    const [ownedNotes, setOwnedNotes] = React.useState([]);
+    const [allOwnedNotes, setOwnedNotes] = React.useState([]); // Every note, including trash
+    const ownedNotes = React.useMemo(
+        () => allOwnedNotes.filter(n => !!n.isTrashed === (currentView === 'trash')),
+        [allOwnedNotes, currentView]
+    );
     const [sharedNotes, setSharedNotes] = React.useState([]);
     const [loading, setLoading] = React.useState(false);
-    const [notesLimit, setNotesLimit] = React.useState(20);
-    const justSavedNotesRef = React.useRef(new Map()); // id -> { data, time }
+    const notesRef = React.useRef([]);
+    const noteRefFor = (id) => {
+        const path = notesRef.current.find(n => n.id === id)?._path; // Set on notes shared by someone else
+        return path ? doc(db, path) : doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id);
+    };
 
     const registerPushReminders = async () => {
         if (!('serviceWorker' in navigator) || !('Notification' in window) || !window.messaging) {
@@ -598,12 +654,21 @@ const NoteProvider = ({ children }) => {
         }
     };
 
+    // Pass isNew with a client-made id to create a note. Saving again with the same id is then
+    // always an update, so slow or offline saves cannot create copies.
     const handleSaveNote = async (noteData, silent = false) => {
         if (!user) return;
-        const { id, ...data } = noteData;
-        const payload = { ...data, updatedAt: serverTimestamp() };
-        
-        if (payload.reminder && !silent) {
+        const { id: givenId, isNew: markedNew, ...rest } = noteData;
+        const isNew = markedNew || !givenId;
+        const id = givenId || window.generateNoteId();
+        const payload = { ...stripLocalFields(rest), updatedAt: serverTimestamp() };
+
+        if (isNew) {
+            if (!payload.shortId) payload.shortId = window.generateShortId();
+            Object.assign(payload, { isPinned: false, isArchived: false, isTrashed: false, createdAt: serverTimestamp() });
+        }
+
+        if (payload.reminder) {
             registerPushReminders().then(async (token) => {
                 if (token && user) {
                     try {
@@ -618,134 +683,150 @@ const NoteProvider = ({ children }) => {
                 }
             }).catch(e => console.warn("Push token registration skipped or failed:", e));
         }
-        
-        // Ensure shortId exists
-        if (!payload.shortId && !id) {
-            payload.shortId = window.generateShortId();
-        }
 
         // --- STEP 1: PRIORITIZE LOCAL SAVING ---
-        const pendingKey = `pending_save_${id || 'new_' + Date.now()}`;
-        const localNote = {
+        const pendingKey = `pending_save_${id}`;
+        const token = window.generateNoteId();
+        const known = notesRef.current.find(n => n.id === id);
+        const target = noteRefFor(id);
+        const unsent = readBuffer(pendingKey); // Earlier changes the server has not confirmed yet
+        // Texts the server may hold without anyone else having edited the note: what it had before,
+        // plus what this device sent since. Keeps the oldest and the latest few.
+        let knownContents = unsent?._known || (known ? [known.content || ''] : []);
+        if (typeof unsent?.content === 'string') knownContents = [...knownContents, unsent.content];
+        if (knownContents.length > 6) knownContents = [knownContents[0], ...knownContents.slice(-5)];
+        const buffer = {
+            _isNew: isNew,
+            _path: known?._path,
+            ...unsent,
             ...payload,
             id,
-            localSavedAt: Date.now()
+            localSavedAt: Date.now(),
+            _known: knownContents,
+            _token: token,
+            _session: PAGE_SESSION,
+            _uid: user.uid
         };
-        
+        SERVER_TIME_FIELDS.forEach(field => delete buffer[field]);
         try {
-            localStorage.setItem(pendingKey, JSON.stringify(localNote));
+            localStorage.setItem(pendingKey, JSON.stringify(buffer));
         } catch (e) { console.warn("LocalStorage full, write-ahead buffer skipped."); }
 
-        // Update memory cache
-        if (id) {
-            justSavedNotesRef.current.set(id, { data: localNote, time: Date.now() });
-        }
-
         // Update UI state immediately for responsiveness
-        if (id) {
-            const localPayload = { ...payload, updatedAt: { seconds: Math.floor(Date.now() / 1000) } };
-            console.log(`[DEBUG] Optimistically updating note ${id}. Payload:`, payload);
-            setCurrentNote(prev => prev?.id === id ? { ...prev, ...localPayload } : prev);
-            setOwnedNotes(prev => {
-                const exists = prev.some(n => n.id === id);
-                if (exists) {
-                    return prev.map(n => n.id === id ? { ...n, ...localPayload } : n);
-                } else {
-                    // Prepend if not found (ensures it's visible in the current list)
-                    return [{ id, ...localPayload }, ...prev];
-                }
-            });
+        const localPayload = { ...payload, updatedAt: { seconds: Math.floor(Date.now() / 1000) } };
+        setCurrentNote(prev => {
+            if (!prev) return prev;
+            const isSame = prev.id ? prev.id === id : (isNew && prev.shortId === payload.shortId);
+            return isSame ? { ...prev, ...localPayload, id } : prev;
+        });
+        const applyLocal = (list) => list.map(n => n.id === id ? { ...n, ...localPayload } : n);
+        setOwnedNotes(prev => (isNew && !prev.some(n => n.id === id)) ? [{ id, ...localPayload }, ...prev] : applyLocal(prev));
+        setSharedNotes(applyLocal);
+
+        // While offline the write below stays queued and does not settle, so answer now
+        if (!silent && !navigator.onLine) {
+            setToast({ message: "Saved on this device. It will sync when you're back online.", type: 'info' });
         }
 
         try {
-            if (id) {
-                await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id), payload);
-                console.log(`[DEBUG] Firestore update success for ${id}`);
-                setTimeout(() => {
-                    localStorage.removeItem(pendingKey);
-                    justSavedNotesRef.current.delete(id);
-                    console.log(`[DEBUG] Buffer cleared for ${id}`);
-                }, 10000);
-            } else {
-                const docRef = await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), { 
-                    ...payload, isPinned: false, isArchived: false, isTrashed: false, createdAt: serverTimestamp() 
-                });
-                const createdId = docRef.id;
-                const localPayload = { ...payload, id: createdId, isPinned: false, isArchived: false, isTrashed: false, updatedAt: { seconds: Math.floor(Date.now() / 1000) } };
-                setCurrentNote(prev => (!prev?.id || prev?.id === id) ? { ...prev, ...localPayload } : prev);
-                setOwnedNotes(prev => [{ id: createdId, ...localPayload }, ...prev.filter(n => n.id !== createdId)]);
-                localStorage.removeItem(pendingKey);
-                console.log(`[DEBUG] Created new note ${createdId} and cleared buffer`);
-            }
-            
+            if (isNew) await setDoc(target, payload);
+            else await updateDoc(target, payload);
+            if (readBuffer(pendingKey)?._token === token) localStorage.removeItem(pendingKey);
             if (!silent) setToast({ message: "Note saved & synced", type: 'success' });
-        } catch (err) { 
+        } catch (err) {
             console.error("Firebase sync failed, note remains in local buffer:", err);
-            if (!silent) setToast({ message: "Saved locally (Sync pending...)", type: 'warning' });
+            setToast({ message: "This change is saved on this device but didn't sync.", type: 'warning' });
         }
     };
 
-    // --- Recovery Logic for Long-Open Tabs or Crashes ---
-    React.useEffect(() => {
-        if (!user || loading) return;
+    // --- Recovery Logic for Crashes and Closed Tabs ---
+    // Sends buffered changes the server never received. If the note has since been changed
+    // elsewhere, both versions are kept: the buffered one becomes a separate copy.
+    const recoverBuffer = async (key) => {
+        const buffer = readBuffer(key);
+        if (!buffer) { localStorage.removeItem(key); return; }
+        if (buffer._uid && buffer._uid !== user.uid) return; // Belongs to another account on this device
+        // Leave this page's own saves alone, and give other open tabs time to finish theirs
+        if (buffer._session === PAGE_SESSION || Date.now() - (buffer.localSavedAt || 0) < 20000) return;
 
-        const checkRecovery = async () => {
-            const pendingKeys = Object.keys(localStorage).filter(k => k.startsWith('pending_save_'));
-            if (pendingKeys.length === 0) return;
-
-            for (const key of pendingKeys) {
-                try {
-                    const localData = JSON.parse(localStorage.getItem(key));
-                    if (!localData) continue;
-
-                    // If it's more than 2 minutes old, it's likely an orphaned save from a crash/stale tab
-                    if (Date.now() - (localData.localSavedAt || 0) > 120000) {
-                        const { id, localSavedAt, ...payload } = localData;
-                        // Avoid syncing empty notes
-                        if (!payload.title?.trim() && !payload.content?.trim()) {
-                            localStorage.removeItem(key);
-                            continue;
-                        }
-
-                        // Avoid creating duplicates if note already exists in loaded notes
-                        if (payload.shortId && notes.some(n => n.shortId === payload.shortId)) {
-                            localStorage.removeItem(key);
-                            continue;
-                        }
-
-                        setToast({ 
-                            message: `Found unsaved changes for "${localData.title || 'Untitled'}". Syncing now...`, 
-                            type: 'info' 
-                        });
-
-                        // Attempt to push it again
-                        if (id && !id.startsWith('new_')) {
-                            await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id), {
-                                ...payload,
-                                updatedAt: serverTimestamp()
-                            });
-                        } else {
-                            await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), {
-                                ...payload,
-                                isPinned: false, isArchived: false, isTrashed: false,
-                                createdAt: serverTimestamp(),
-                                updatedAt: serverTimestamp()
-                            });
-                        }
-                        localStorage.removeItem(key);
-                    }
-                } catch (err) {
-                    console.error("Recovery sync failed:", err);
-                }
-            }
+        const { id, ...rest } = buffer;
+        const data = stripLocalFields(rest);
+        SERVER_TIME_FIELDS.forEach(field => delete data[field]);
+        const hasText = !!(data.title?.trim() || data.content?.trim());
+        const create = (noteId, note) => setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteId), {
+            isPinned: false, isArchived: false, isTrashed: false, ...note,
+            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+        const finish = () => {
+            // A save made while we were waiting replaces the buffer, so only remove the one we read
+            if (readBuffer(key)?.localSavedAt === buffer.localSavedAt) localStorage.removeItem(key);
         };
 
-        const timer = setTimeout(checkRecovery, 2000);
-        return () => clearTimeout(timer);
+        if (!id) { // Written by older versions for notes that had no id yet
+            if (hasText) {
+                const matches = await getDocs(query(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), where('shortId', '==', data.shortId || '')));
+                if (matches.metadata.fromCache) return;
+                const alreadySaved = matches.docs.some(d => d.data().title === data.title || d.data().content === data.content);
+                if (!alreadySaved) await create(window.generateNoteId(), data);
+            }
+            return finish();
+        }
+
+        const target = buffer._path ? doc(db, buffer._path) : doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id);
+        const snap = await getDoc(target);
+        // Offline, or still queued for sending: keep the buffer and check again next time
+        if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+
+        if (!snap.exists()) {
+            if (hasText) await create(id, { ...data, shortId: data.shortId || window.generateShortId() });
+            return finish();
+        }
+
+        const server = snap.data();
+        const changed = Object.keys(data).filter(k => JSON.stringify(data[k]) !== JSON.stringify(server[k]));
+        if (changed.length === 0) return finish();
+
+        const serverMs = server.updatedAt?.toMillis?.() || 0;
+        const serverUntouched = buffer._known ? buffer._known.includes(server.content || '') : serverMs <= buffer.localSavedAt;
+        if (changed.includes('content') && !serverUntouched) {
+            await create(window.generateNoteId(), {
+                title: `${data.title || server.title || 'Untitled'} (recovered copy)`,
+                content: data.content,
+                tags: data.tags || server.tags || [],
+                color: data.color || server.color || 'default',
+                attachments: data.attachments || server.attachments || [],
+                shortId: window.generateShortId()
+            });
+            setToast({ message: `"${data.title || server.title || 'Untitled'}" had unsynced changes. They were kept as a separate copy.`, type: 'info' });
+        } else if (changed.includes('content') || serverMs <= buffer.localSavedAt) {
+            const update = Object.fromEntries(changed.map(k => [k, data[k]]));
+            if ('isTrashed' in update) update.trashedAt = update.isTrashed ? serverTimestamp() : null;
+            await updateDoc(target, { ...update, updatedAt: serverTimestamp() });
+            setToast({ message: `Synced unsaved changes to "${data.title || server.title || 'Untitled'}"`, type: 'success' });
+        }
+        finish();
+    };
+
+    React.useEffect(() => {
+        if (!user || loading) return;
+        const checkRecovery = async () => {
+            const keys = Object.keys(localStorage).filter(k => k.startsWith('pending_save_') || k.startsWith('conflict_draft_'));
+            for (const key of keys) {
+                try { await recoverBuffer(key); }
+                catch (err) { console.error("Recovery sync failed:", err); }
+            }
+        };
+        // The second pass picks up saves from a page closed only moments ago
+        const timers = [2000, 25000].map(delay => setTimeout(checkRecovery, delay));
+        return () => timers.forEach(clearTimeout);
     }, [user, loading]);
 
     const toggleNotePin = (note) => handleSaveNote({ id: note.id, isPinned: !note.isPinned }, true);
-    const handleViewNote = (noteId) => handleSaveNote({ id: noteId, lastViewed: serverTimestamp() }, true);
+    // Viewing is not an edit: it must not change updatedAt or touch the save buffer
+    const handleViewNote = (noteId) => {
+        if (!user || !noteId) return;
+        updateDoc(noteRefFor(noteId), { lastViewed: serverTimestamp() }).catch(err => console.warn("Could not record view:", err));
+    };
     const toggleArchive = (note) => handleSaveNote({ id: note.id, isArchived: !note.isArchived, isTrashed: false }, true);
     const handleDelete = async (id, currentView, setConfirmModal) => { 
         if (!user) return; 
@@ -753,7 +834,7 @@ const NoteProvider = ({ children }) => {
             setConfirmModal({ 
                 isOpen: true, title: "Delete Forever?", message: "This note will be permanently removed.", 
                 confirmText: "Delete Forever", 
-                onConfirm: async () => { try { await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id)); } catch (err) {} } 
+                onConfirm: async () => { localStorage.removeItem(`pending_save_${id}`); try { await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id)); } catch (err) {} } 
             }); 
         } else { 
             handleSaveNote({ id, isTrashed: true, trashedAt: serverTimestamp() }, true);
@@ -829,71 +910,47 @@ const NoteProvider = ({ children }) => {
 
     React.useEffect(() => {
         if (!user) return;
-        if (ownedNotes.length === 0 && sharedNotes.length === 0) setLoading(true);
+        setLoading(true);
         const colRef = collection(db, 'artifacts', appId, 'users', user.uid, 'notes');
-        let q = currentView === 'trash' ? query(colRef, where('isTrashed', '==', true)) : query(colRef, where('isTrashed', '==', false));
-        
-        const unsubOwned = onSnapshot(query(q, orderBy('updatedAt', 'desc'), limit(notesLimit)), (snap) => {
-            const source = snap.metadata.hasPendingWrites ? "local" : "server";
-            console.log(`[DEBUG] Received ${snap.size} notes from ${source}`);
-            let newNotes = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
-            
-            // --- SYNC GUARD: Merge with localStorage buffer ---
-            // This prevents "server" snapshots (which might be slightly stale) from overwriting
-            // very recent local edits that haven't been processed by the server yet.
-            newNotes = newNotes.map(n => {
-                const pending = localStorage.getItem(`pending_save_${n.id}`);
-                if (pending) {
-                    try {
-                        const localData = JSON.parse(pending);
-                        // If local data exists and is fresher than the snapshot's updatedAt
-                        if (localData && (!n.updatedAt || localData.localSavedAt / 1000 > (n.updatedAt.seconds || 0))) {
-                            console.log(`[DEBUG] Snapshot was stale for ${n.id}. Re-applying local buffer.`);
-                            return { ...n, ...localData, updatedAt: { seconds: Math.floor(localData.localSavedAt / 1000) } };
-                        }
-                    } catch (e) {}
+
+        // Listens to every note, with no filter or ordering in the query: Firestore leaves out
+        // notes that lack a filtered or ordered field, which would hide them without a trace.
+        const unsubOwned = onSnapshot(colRef, (snap) => {
+            const newNotes = snap.docs.map(d => {
+                const n = { id: d.id, ...d.data({ serverTimestamps: 'estimate' }) };
+                // Show changes this device has saved but the server has not confirmed yet
+                const local = readBuffer(`pending_save_${n.id}`);
+                if (local && (!n.updatedAt || local.localSavedAt / 1000 > (n.updatedAt.seconds || 0))) {
+                    return { ...n, ...stripLocalFields(local), updatedAt: { seconds: Math.floor(local.localSavedAt / 1000) } };
                 }
                 return n;
             });
-
-            // Also check for any notes in the buffer that should be in this list but were missed by the snapshot
-            // (e.g. they were just created or updated and moved into the limit range)
-            Object.keys(localStorage).forEach(key => {
-                if (key.startsWith('pending_save_')) {
-                    const id = key.replace('pending_save_', '');
-                    if (!id.startsWith('new_') && !newNotes.some(n => n.id === id)) {
-                        try {
-                            const localData = JSON.parse(localStorage.getItem(key));
-                            // Only inject if it was saved very recently (last 10s)
-                            if (Date.now() - localData.localSavedAt < 10000) {
-                                console.log(`[DEBUG] Injecting missing buffered note ${id} into snapshot.`);
-                                newNotes.unshift({ id, ...localData, updatedAt: { seconds: Math.floor(localData.localSavedAt / 1000) } });
-                            }
-                        } catch (e) {}
-                    }
-                }
-            });
-
+            newNotes.sort((a, b) => (b.updatedAt?.seconds || 0) - (a.updatedAt?.seconds || 0));
             setOwnedNotes(newNotes);
-            
+
             // ✅ REMOVED: Syncing currentNote here was causing reverts when stale snapshots arrived.
             // currentNote is now managed strictly by optimistic updates and the Editor.
 
             setLoading(false);
+        }, (err) => {
+            console.error("Loading notes failed:", err);
+            setLoading(false);
+            setToast({ message: "Couldn't load your notes. Reload to try again.", type: 'error' });
         });
 
         const sharedQuery = query(collectionGroup(db, 'notes'), where('sharedWith', 'array-contains', user.email));
         const unsubShared = onSnapshot(sharedQuery, (snap) => {
-            setSharedNotes(snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) })));
+            setSharedNotes(snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }), _path: d.ref.path })));
         });
 
         return () => { unsubOwned(); unsubShared(); };
-    }, [user, currentView, notesLimit]);
+    }, [user]);
 
     const notes = React.useMemo(() => {
         const combined = [...ownedNotes, ...sharedNotes];
         return Array.from(new Map(combined.map(item => [item.id, item])).values());
     }, [ownedNotes, sharedNotes]);
+    notesRef.current = [...allOwnedNotes, ...sharedNotes];
 
     React.useEffect(() => {
         if (window.AndroidInterface && notes) {
@@ -975,6 +1032,20 @@ const NoteProvider = ({ children }) => {
         if (!user || !importedData.notes) return;
         const importedNotes = importedData.notes;
         let count = 0;
+
+        // Compare against every saved note, not just the ones in the current view
+        let existing;
+        try {
+            const snap = await getDocs(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'));
+            if (snap.metadata.fromCache) throw new Error('offline');
+            existing = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        } catch (err) {
+            console.error("Import could not read existing notes:", err);
+            setToast({ message: "Import needs an internet connection. Nothing was changed.", type: 'error' });
+            return;
+        }
+        // Backup files hold timestamps as plain { seconds } objects
+        const toDate = (value) => typeof value?.seconds === 'number' ? new Date(value.seconds * 1000) : value;
         const CHUNK_SIZE = 450; // Firestore limit is 500
         
         // Helper to check for shortId uniqueness
@@ -993,32 +1064,37 @@ const NoteProvider = ({ children }) => {
             const batch = writeBatch(db);
 
             for (const note of chunk) {
-                const existingNote = notes.find(n => n.id === note.id);
+                const existingNote = existing.find(n => n.id === note.id);
                 const { id, ...data } = note;
                 const payload = { ...data };
                 if (payload.updatedAt) delete payload.updatedAt;
                 payload.updatedAt = serverTimestamp();
+                if (payload.createdAt) payload.createdAt = toDate(payload.createdAt);
+                if (payload.lastViewed) payload.lastViewed = toDate(payload.lastViewed);
+                // Restored trash gets a fresh 30 days, or the clean-up would delete it straight away
+                payload.isTrashed = !!payload.isTrashed;
+                payload.trashedAt = payload.isTrashed ? serverTimestamp() : null;
 
                 if (existingNote) {
                     if (strategy === 'overwrite') {
                         // Keep the imported shortId if it's not clashing with ANOTHER note
-                        const otherNoteWithSameShortId = notes.find(n => n.shortId === payload.shortId && n.id !== id);
+                        const otherNoteWithSameShortId = existing.find(n => n.shortId === payload.shortId && n.id !== id);
                         if (otherNoteWithSameShortId) {
-                            payload.shortId = getUniqueShortId(payload.shortId, notes, usedInThisImport);
+                            payload.shortId = getUniqueShortId(payload.shortId, existing, usedInThisImport);
                         }
                         batch.set(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id), payload, { merge: true });
                         usedInThisImport.add(payload.shortId);
                         count++;
                     } else if (strategy === 'duplicate') {
                         const newRef = doc(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'));
-                        payload.shortId = getUniqueShortId(payload.shortId, notes, usedInThisImport);
+                        payload.shortId = getUniqueShortId(payload.shortId, existing, usedInThisImport);
                         batch.set(newRef, { ...payload, createdAt: serverTimestamp() });
                         usedInThisImport.add(payload.shortId);
                         count++;
                     }
                 } else {
                     const targetId = id || doc(collection(db, 'artifacts', appId, 'users', user.uid, 'notes')).id;
-                    payload.shortId = getUniqueShortId(payload.shortId, notes, usedInThisImport);
+                    payload.shortId = getUniqueShortId(payload.shortId, existing, usedInThisImport);
                     batch.set(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', targetId), { ...payload, createdAt: payload.createdAt || serverTimestamp() });
                     usedInThisImport.add(payload.shortId);
                     count++;
@@ -1039,7 +1115,7 @@ const NoteProvider = ({ children }) => {
 
     return (
         <NoteContext.Provider value={{ 
-            notes, loading, handleSaveNote, notesLimit, setNotesLimit,
+            notes, loading, handleSaveNote,
             toggleNotePin, toggleArchive, handleDelete, handleRestore, handleViewNote,
             toggleMarkdownCheck, handleDeleteCheckItem, addTagToNote, handleColorChange,
             handleEmail, handleSMS, handleDocDownload, handleCopyForDocs, handleDriveSave, handleShare,

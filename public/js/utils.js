@@ -27,6 +27,11 @@ window.formatUrlsInText = (text) => {
     });
 };
 
+window.generateNoteId = () => {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return Array.from(crypto.getRandomValues(new Uint32Array(20)), n => chars[n % chars.length]).join('');
+};
+
 window.generateShortId = () => {
     const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
     let result = '';
@@ -137,9 +142,13 @@ window.fetchTitle = async (url) => {
 window.processInlineFormatting = (text) => {
     if (!text) return '';
 
-    // Links & Images
-    text = text.replace(/(!?)\[([^\]]+)\]\(([^)]+)\)/g, (match, p1, p2, p3) => {
-        if (p1 === '!') return `<img src="${p3}" alt="${p2}" />`;
+    // Links & Images. Quotes are escaped so note text can never add attributes to the tag.
+    const escapeAttr = (value) => value.replace(/"/g, '&quot;');
+    text = text.replace(/(!?)\[([^\]]*)\]\(([^)]+)\)/g, (match, p1, p2, p3) => {
+        if (p1 === '!') return `<img src="${escapeAttr(p3)}" alt="${escapeAttr(p2)}" />`;
+        if (!p2) return match;
+        if (/^\s*(javascript|vbscript|data):/i.test(p3)) return match;
+        p3 = escapeAttr(p3);
         const isInternal = p3.startsWith('internal://');
         return `\u200B<a href="${p3}" class="${isInternal ? 'internal-link' : ''}">${p2}</a>\u200B`;
     });
@@ -170,7 +179,8 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
     if (!text) return '<div><br></div>';
     
     let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    html = html.replace(/&lt;span id="(pending-link-\d+)"(.*?)&gt;(.*?)&lt;\/span&gt;/g, '<span id="$1"$2>$3</span>');
+    // Drop link-dialog markers that older versions could leave behind in saved notes
+    html = html.replace(/&lt;span id="pending-link-\d+".*?&gt;(.*?)&lt;\/span&gt;/g, '$1');
 
     const lines = html.split('\n');
     let output = '';
@@ -255,7 +265,7 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
             const phantomClass = isPhantom ? "task-line-phantom opacity-40 pointer-events-none select-none" : "";
 
             totalItemsRendered++;
-            return `<li class="task-line ${hiddenClass} ${phantomClass}" data-checked="${isCheckedStr}" data-indent="${item.level}" data-group-id="${groupId}" data-line-index="${item.originalIndex}" style="margin-left: ${item.level * indentSize}px; list-style: none; display: flex; align-items: flex-start;">${handle}<span class="task-checkbox" contenteditable="false" style="flex-shrink: 0; ${isPhantom ? 'opacity: 0.6; pointer-events: none;' : ''}"></span><span class="task-content" ${isPhantom ? 'contenteditable="false"' : ''} style="flex: 1; min-width: 0; outline: none; ${isPhantom ? 'text-decoration: none;' : ''}">${finalContent}</span>${toggleCarat}${deleteBtn}</li>`;
+            return `<li class="task-line ${hiddenClass} ${phantomClass}" data-checked="${isCheckedStr}" data-indent="${item.level}" data-group-id="${groupId}" data-line-index="${item.originalIndex}"${item.isPlaceholder ? ' data-placeholder="true"' : ''} style="margin-left: ${item.level * indentSize}px; list-style: none; display: flex; align-items: flex-start;">${handle}<span class="task-checkbox" contenteditable="false" style="flex-shrink: 0; ${isPhantom ? 'opacity: 0.6; pointer-events: none;' : ''}"></span><span class="task-content" ${isPhantom ? 'contenteditable="false"' : ''} style="flex: 1; min-width: 0; outline: none; ${isPhantom ? 'text-decoration: none;' : ''}">${finalContent}</span>${toggleCarat}${deleteBtn}</li>`;
         };
 
         // Active items are those that are NOT checked
@@ -270,7 +280,7 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
 
         // Ensure we don't render an empty active section if there are only completed blocks
         if (activeItemsToRender.length === 0 && realCompletedCount > 0) {
-            activeItemsToRender.push({ level: 0, isChecked: false, content: '', originalIndex: taskBuffer.length });
+            activeItemsToRender.push({ level: 0, isChecked: false, content: '', originalIndex: '', isPlaceholder: true });
         }
         
         if (activeItemsToRender.length > 0) {
@@ -340,6 +350,11 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         bulletBuffer.length = 0;
     };
 
+    // Close an open list before writing a non-list line, so the line is not nested inside the <ul>
+    const closeList = () => {
+        if (listType) { output += '</ul>'; listType = null; }
+    };
+
     const consumedLines = new Set();
     lines.forEach((line, index) => {
         if (consumedLines.has(index)) return;
@@ -370,8 +385,9 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         if (previewMatch) {
             flushTaskBuffer();
             flushBulletBuffer();
-            const title = previewMatch[1];
-            const url = previewMatch[2];
+            closeList();
+            const title = previewMatch[1].replace(/"/g, '&quot;');
+            const url = /^\s*(javascript|vbscript|data):/i.test(previewMatch[2]) ? '#' : previewMatch[2].replace(/"/g, '&quot;');
             let inlineSnippet = previewMatch[3] || '';
 
             let nextIdx = index + 1;
@@ -403,6 +419,7 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         if (quoteMatch) {
             flushTaskBuffer();
             flushBulletBuffer();
+            closeList();
             output += `<blockquote class="border-l-4 border-slate-300 dark:border-slate-600 pl-3 py-1 my-1.5 text-gray-600 dark:text-gray-400 italic"><div>${window.processInlineFormatting(quoteMatch[1]) || '<br>'}</div></blockquote>`;
             totalItemsRendered++;
             return;
@@ -410,6 +427,7 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
 
         flushTaskBuffer();
         flushBulletBuffer();
+        closeList();
         
         const content = line.trim() === '' ? '<br>' : window.processInlineFormatting(line);
         output += `<div>${content}</div>`;

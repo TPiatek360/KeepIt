@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v6-cache-update';
+const CACHE_NAME = 'keepit-pro-v7-note-loss-fixes';
 const urlsToCache = [
     '/',
     '/index.html',

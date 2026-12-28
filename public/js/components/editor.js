@@ -2,7 +2,54 @@
 
 const parseHtmlToMarkdown = (rootElement) => {
     if (!rootElement) return '';
-    const processedGroups = new Set();
+
+    // Completed items are drawn in their own list below the active ones. Work out where each
+    // belongs in the note (after the line it originally followed), so that saving never
+    // reorders a checklist or moves a sub-item under a different parent.
+    const followers = new Map(); // li -> completed items written straight after it
+    const leaders = new Map();   // li -> completed items written straight before it
+    const placed = new Set();
+    const push = (map, key, li) => { if (!map.has(key)) map.set(key, []); map.get(key).push(li); };
+    const groups = new Map();
+    rootElement.querySelectorAll('li.task-line[data-group-id]:not(.task-line-phantom)').forEach(li => {
+        const id = li.getAttribute('data-group-id');
+        if (!groups.has(id)) groups.set(id, { base: [], completed: [] });
+        groups.get(id)[li.closest('.completed-list') ? 'completed' : 'base'].push(li);
+    });
+    const lineIndex = (li) => {
+        const n = parseInt(li.getAttribute('data-line-index'));
+        return Number.isNaN(n) ? null : n;
+    };
+    groups.forEach(({ base, completed }) => {
+        if (base.length === 0) return; // Nothing to merge into: the completed list is written as it stands
+        // Dragging within the completed list swaps which original slot each item takes
+        const slots = completed.map(lineIndex).filter(i => i !== null).sort((a, b) => a - b);
+        let previous = null;
+        completed.forEach(li => {
+            const slot = lineIndex(li) !== null ? slots.shift() : null;
+            let anchor = null;
+            if (slot === null) {
+                anchor = previous && previous.anchor;
+            } else {
+                base.forEach(b => {
+                    const i = lineIndex(b);
+                    if (i !== null && i < slot && (!anchor || i >= lineIndex(anchor))) anchor = b;
+                });
+            }
+            if (anchor) push(followers, anchor, li); else push(leaders, base[0], li);
+            placed.add(li);
+            previous = { anchor };
+        });
+    });
+
+    const taskLineToMarkdown = (li) => {
+        const contentSpan = li.querySelector('.task-content');
+        const content = (contentSpan ? Array.from(contentSpan.childNodes).map(processNode).join('') : '').replace(/\n+$/, '');
+        if (li.hasAttribute('data-placeholder') && !content.replace(/\u200B/g, '').trim()) return '';
+        const checked = li.getAttribute('data-checked') === 'true';
+        const indent = parseInt(li.getAttribute('data-indent') || '0');
+        return '\n' + '  '.repeat(indent) + `- [${checked ? 'x' : ' '}] ` + content;
+    };
 
     const processNode = (node) => {
         if (node.nodeType === 3) return node.textContent; // Text node
@@ -34,47 +81,23 @@ const parseHtmlToMarkdown = (rootElement) => {
         }
         
         if (tagName === 'UL') {
-            const firstLi = node.querySelector('li.task-line');
-            if (firstLi && firstLi.hasAttribute('data-group-id')) {
-                const groupId = firstLi.getAttribute('data-group-id');
-                if (processedGroups.has(groupId)) return ''; 
-                processedGroups.add(groupId);
-                const allItems = Array.from(rootElement.querySelectorAll(`li[data-group-id="${groupId}"]`));
-                return allItems
-                    .filter(li => !li.classList.contains('task-line-phantom'))
-                    .map(li => {
-                        const checked = li.getAttribute('data-checked') === 'true';
-                        const indent = parseInt(li.getAttribute('data-indent') || '0');
-                        const prefix = '  '.repeat(indent) + `- [${checked ? 'x' : ' '}] `;
-                        const contentSpan = li.querySelector('.task-content');
-                        const content = contentSpan ? Array.from(contentSpan.childNodes).map(processNode).join('') : '';
-                        return '\n' + prefix + content;
-                    }).join('');
-            }
             if (node.classList.contains('task-list') || node.classList.contains('bullet-list')) {
-                return Array.from(node.children).map(li => processNode(li)).join('');
+                return Array.from(node.childNodes).map(processNode).join('');
             }
         }
 
         if (tagName === 'LI') {
             if (node.classList.contains('task-line')) {
                 if (node.classList.contains('task-line-phantom')) return '';
-                if (!node.hasAttribute('data-group-id')) {
-                    const checked = node.getAttribute('data-checked') === 'true';
-                    const indent = parseInt(node.getAttribute('data-indent') || '0');
-                    const prefix = '  '.repeat(indent) + `- [${checked ? 'x' : ' '}] `;
-                    const contentSpan = node.querySelector('.task-content');
-                    const content = contentSpan ? Array.from(contentSpan.childNodes).map(processNode).join('') : '';
-                    return '\n' + prefix + content;
-                }
-                return ''; 
+                if (placed.has(node)) return ''; // Written next to its original neighbour instead
+                return [...(leaders.get(node) || []), node, ...(followers.get(node) || [])].map(taskLineToMarkdown).join('');
             }
             if (node.classList.contains('bullet-line')) {
                 const indent = parseInt(node.getAttribute('data-indent') || '0');
                 const prefix = '  '.repeat(indent) + '- ';
                 const contentSpan = node.querySelector('.bullet-content');
                 const content = contentSpan ? Array.from(contentSpan.childNodes).map(processNode).join('') : Array.from(node.childNodes).map(processNode).join('');
-                return '\n' + prefix + content;
+                return '\n' + prefix + content.replace(/\n+$/, '');
             }
         }
 
@@ -87,7 +110,7 @@ const parseHtmlToMarkdown = (rootElement) => {
                 const href = node.getAttribute('href');
                 if (href && href.startsWith('internal://') && content.match(/^::[a-z0-9]{4,}$/i)) return content;
                 return `[${content}](${href})`;
-            case 'IMG': return `![${node.getAttribute('alt') || ''}](${node.getAttribute('src')})`;
+            case 'IMG': return `![${node.getAttribute('alt') || 'image'}](${node.getAttribute('src')})`;
             case 'B': case 'STRONG': return `**${content}**`;
             case 'I': case 'EM': return `_${content}_`;
             case 'SPAN': 
@@ -111,6 +134,28 @@ const parseHtmlToMarkdown = (rootElement) => {
     return result;
 };
 
+
+// What unedited markdown looks like after a trip through the editor. Comparing against this,
+// not the raw text, means that opening a note never counts as changing it.
+const roundTripMarkdown = (markdown) => {
+    const template = document.createElement('template');
+    template.innerHTML = window.parseMarkdown(markdown || '');
+    return parseHtmlToMarkdown(template.content);
+};
+
+const DRAFT_FIELDS = ['title', 'content', 'tags', 'color', 'attachments', 'reminder'];
+const noteToDraft = (note) => ({
+    title: (note?.title || '').trim(),
+    content: note?.content || '',
+    tags: note?.tags || [],
+    color: note?.color || 'default',
+    attachments: note?.attachments || [],
+    reminder: note?.reminder || ''
+});
+const draftKey = (value) => JSON.stringify(value).replace(/\u200B/g, '').replace(/\u00A0/g, ' ').replace(/\\r\\n/g, '\\n');
+
+// history.back() calls whose popstate event has not arrived yet
+let pendingHistoryBacks = 0;
 
 const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, onArchive, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, allTags, user, allNotes, onInternalLinkClick, textWrap = true, saturation = 1, cardBrightness = 1, borderBrightness = 1, checklistPadding = 0, bulletPadding = 0, canGoBack = false, onBack, setPromptModal, setToast, collapsedLines = new Set(), onToggleSection, linkOpenBehavior = 'newWindow' }) => {
     const [title, setTitle] = React.useState('');
@@ -137,7 +182,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     
     const [hasConflict, setHasConflict] = React.useState(false);
     const [showComparison, setShowComparison] = React.useState(false);
-    const [lastSavedAt, setLastSavedAt] = React.useState(0);
 
     const editorRef = React.useRef(null);
     const titleInputRef = React.useRef(null);
@@ -147,8 +191,11 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     const dragState = React.useRef({ active: false, node: null, startY: 0, initialIndex: 0 });
     const lastFocusedRef = React.useRef(null);
     const selectionRef = React.useRef(null);
-    const isDirtyRef = React.useRef(false);
-    const lastKeystrokeRef = React.useRef(0);
+    const savedDraftRef = React.useRef(null); // The fields as last loaded or saved; null when closed
+    const seenRef = React.useRef({});         // Every value this session loaded or saved, per field
+    const dirtySinceRef = React.useRef(null);
+    const lastSaveRef = React.useRef(0);
+    const closeTimerRef = React.useRef(null);
     const loadedIdRef = React.useRef(null);
     const activeIdRef = React.useRef(null);
     const { suggestTags, isAutoTaggingEnabled, extractTextFromImage, isOcrProcessing } = window.useSmart();
@@ -520,7 +567,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         if (editorRef.current) {
             const htmlToApply = state.html !== undefined 
                 ? state.html 
-                : window.parseMarkdown(state.content || '', collapsedLines, !showCompleted);
+                : window.parseMarkdown(state.content || '', collapsedLines);
             editorRef.current.innerHTML = htmlToApply;
             
             // Restore cursor:
@@ -540,13 +587,13 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                 }
             }, 0);
         }
-        isDirtyRef.current = true;
     };
 
     // Initialization & Cleanup
     React.useEffect(() => {
         if (!isOpen) {
             activeIdRef.current = null;
+            savedDraftRef.current = null;
             setIsReady(false);
             return;
         }
@@ -559,8 +606,12 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             console.log(`[EDITOR] Identity mismatch. Switching from ${activeIdRef.current} to ${incomingId}. Performing full reset.`);
             
             activeIdRef.current = incomingId;
-            isDirtyRef.current = false;
-            lastKeystrokeRef.current = 0; // Prevent false-positive "recently typed" conflict on mount
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+            setIsClosing(false);
+            setShowCompleted(true);
+            dirtySinceRef.current = null;
+            lastSaveRef.current = 0;
 
             const initTitle = initialNote?.title || '';
             let initContent = initialNote?.content || '';
@@ -576,7 +627,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             setAttachments(initialNote?.attachments ? [...initialNote.attachments] : []);
             setReminder(initialNote?.reminder || '');
             
-            const parsedHtml = window.parseMarkdown(initContent, collapsedLines, !showCompleted);
+            const parsedHtml = window.parseMarkdown(initContent, collapsedLines);
             setInitialHtml(parsedHtml);
             if (editorRef.current) editorRef.current.innerHTML = parsedHtml;
 
@@ -599,6 +650,14 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                 }
             }
 
+            // A new note starts from nothing, so text shared into it counts as unsaved
+            savedDraftRef.current = incomingId === 'new-note'
+                ? noteToDraft(null)
+                : { ...noteToDraft(initialNote), content: roundTripMarkdown(initContent) };
+            seenRef.current = {};
+            markSeen(noteToDraft(initialNote));
+            markSeen(savedDraftRef.current);
+
             const currentSnapshot = { title: initTitle, content: initContent, tags: [...initTags], color: initColor, html: parsedHtml, caretOffset: null, timestamp: Date.now() };
 
             if (restoredHistory && restoredHistory.length > 0) {
@@ -620,8 +679,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
 
             setHasConflict(false);
             setShowComparison(false);
-            setLastSavedAt(initialNote?.updatedAt?.seconds || Date.now() / 1000);
-
             if (!initialNote?.id) {
                 setTimeout(() => titleInputRef.current?.focus(), 0);
             }
@@ -633,110 +690,182 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         }
     }, [isOpen, initialNote]);
 
-    // Conflict Detection
+    // --- Saving ---
+    const markSeen = (draft) => DRAFT_FIELDS.forEach(field => {
+        if (!seenRef.current[field]) seenRef.current[field] = new Set();
+        seenRef.current[field].add(draftKey(draft[field]));
+    });
+
+    const getDraft = () => ({
+        title: title.trim(),
+        content: editorRef.current ? parseHtmlToMarkdown(editorRef.current) : content,
+        tags: [...tags],
+        color,
+        attachments: [...attachments],
+        reminder
+    });
+
+    const changedFields = (draft) => DRAFT_FIELDS.filter(f => draftKey(draft[f]) !== draftKey(savedDraftRef.current[f]));
+
+    // Saves only the fields edited here, so tags, pins or colors changed on another device
+    // meanwhile are left alone. Returns true if there was something to save.
+    const saveDraft = ({ silent = true, force = false } = {}) => {
+        if (!activeIdRef.current || !savedDraftRef.current || (hasConflict && !force)) return false;
+        const draft = getDraft();
+        const changed = changedFields(draft);
+        dirtySinceRef.current = null;
+        if (changed.length === 0) return false;
+
+        const isNew = activeIdRef.current === 'new-note';
+        if (isNew && !draft.title && !draft.content && draft.attachments.length === 0 && !draft.reminder) return false;
+        if (isNew) activeIdRef.current = window.generateNoteId();
+
+        const fields = isNew ? { ...draft, isList, shortId, isNew: true } : Object.fromEntries(changed.map(f => [f, draft[f]]));
+        savedDraftRef.current = draft;
+        markSeen(draft);
+        lastSaveRef.current = Date.now();
+        onSave({ id: activeIdRef.current, ...fields }, silent);
+        return true;
+    };
+    const saveDraftRef = React.useRef(saveDraft);
+    saveDraftRef.current = saveDraft;
+
+    // Autosave: 1.5s after the last change, or every 8s during non-stop typing
     React.useEffect(() => {
-        if (!isOpen || !liveNote || !initialNote?.id || hasConflict || !isReady) return;
-        
-        const liveTime = liveNote.updatedAt?.seconds || 0;
-        const liveContent = liveNote.content || '';
-        const liveTitle = liveNote.title || '';
+        if (!isOpen || !isReady || hasConflict) return;
+        if (!dirtySinceRef.current) dirtySinceRef.current = Date.now();
+        const delay = Math.max(0, Math.min(1500, dirtySinceRef.current + 8000 - Date.now()));
+        const timer = setTimeout(() => saveDraftRef.current(), delay);
+        return () => clearTimeout(timer);
+    }, [isOpen, isReady, hasConflict, title, content, tags, color, attachments, reminder]);
 
-        // Aggressive normalization for stable comparison
-        const deepNormalize = (s) => {
-            if (!s) return '';
-            return s.toString()
-                .normalize('NFKD') // Decompose characters
-                .replace(/\u200B/g, '') // Zero width space
-                .replace(/\u00A0/g, ' ') // Non-breaking space
-                .replace(/\r\n/g, '\n') // CRLF to LF
-                .split('\n')
-                .map(line => line.trim()) // Trim every line
-                .join('\n')
-                .trim();
+    // Save at once when the app is hidden or closed: a phone may never bring this page back
+    const conflictDraftKey = () => `conflict_draft_${activeIdRef.current}`;
+    const saveBeforeLeaving = () => {
+        if (!hasConflict) { saveDraft(); return; }
+        // Which version wins is still undecided, so keep this one aside for recovery at next start
+        if (!savedDraftRef.current) return;
+        const draft = getDraft();
+        try {
+            localStorage.setItem(conflictDraftKey(), JSON.stringify({
+                id: activeIdRef.current, ...draft, _known: [savedDraftRef.current.content],
+                _path: liveNote?._path, _uid: user?.uid, localSavedAt: Date.now()
+            }));
+        } catch (e) { console.warn("LocalStorage full, conflicting draft not kept."); }
+    };
+    const saveBeforeLeavingRef = React.useRef(saveBeforeLeaving);
+    saveBeforeLeavingRef.current = saveBeforeLeaving;
+    React.useEffect(() => {
+        if (!isOpen) return;
+        const onHide = () => { if (document.visibilityState === 'hidden') saveBeforeLeavingRef.current(); };
+        const onPageHide = () => saveBeforeLeavingRef.current();
+        document.addEventListener('visibilitychange', onHide);
+        window.addEventListener('pagehide', onPageHide);
+        return () => {
+            document.removeEventListener('visibilitychange', onHide);
+            window.removeEventListener('pagehide', onPageHide);
         };
+    }, [isOpen]);
 
-        // Check for legacy migration match
-        const isLegacyMatch = !liveContent && liveNote.checklistItems && liveNote.checklistItems.length > 0;
-        let migrationMatches = false;
-        if (isLegacyMatch) {
-            const migrated = liveNote.checklistItems.map(item => {
-                const prefix = '  '.repeat(item.indent || 0) + `- [${item.done ? 'x' : ' '}] `;
-                return prefix + item.text;
-            }).join('\n');
-            migrationMatches = deepNormalize(migrated) === deepNormalize(content);
-        }
-
-        const contentChanged = !migrationMatches && (deepNormalize(liveContent) !== deepNormalize(content));
-        const titleChanged = deepNormalize(liveTitle) !== deepNormalize(title);
-
-        // SYNC GUARD: Ignore updates that are older than our current session's truth
-        if (liveTime > 0 && liveTime <= lastSavedAt) {
-            return; 
-        }
-
-        // Increase threshold to avoid race conditions with own saves
-        if (liveTime > lastSavedAt + 2) { 
-            // SAFESUARD: If focused, dirty, or recently typed, NEVER overwrite silently.
-            const isFocused = editorRef.current?.contains(document.activeElement) || titleInputRef.current === document.activeElement;
-            const isRecentlyTyped = Date.now() - lastKeystrokeRef.current < 10000;
-
-            if (isDirtyRef.current || isFocused || isRecentlyTyped) {
-                // If dirty OR focused, only warn if there's a genuine conflict (content changed remotely)
-                if (contentChanged || titleChanged) {
-                    console.group("Sync Conflict Detected");
-                    console.warn("Server version has different content and local is active.");
-                    console.log("Local Title:", `"${deepNormalize(title)}"`);
-                    console.log("Server Title:", `"${deepNormalize(liveTitle)}"`);
-                    console.log("Local Content:", `"${deepNormalize(content)}"`);
-                    console.log("Server Content:", `"${deepNormalize(liveContent)}"`);
-                    console.groupEnd();
-                    setHasConflict(true);
-                }
-                // If content is same (e.g. just a timestamp update), we update lastSavedAt to acknowledge the remote state
-                else {
-                    setLastSavedAt(liveTime);
-                }
-            } else {
-                // Not dirty and not focused, safe to update silently
-                setLastSavedAt(liveTime);
-                if (contentChanged) {
-                    setContent(liveNote.content || '');
-                    const parsedHtml = window.parseMarkdown(liveNote.content || '', collapsedLines, !showCompleted);
-                    if (editorRef.current) editorRef.current.innerHTML = parsedHtml;
-                }
-                if (titleChanged) {
-                    setTitle(liveNote.title || '');
-                }
+    // Back button: an open editor gets its own history entry, so Back closes the note, not the app
+    const isOpenRef = React.useRef(isOpen);
+    isOpenRef.current = isOpen;
+    const requestCloseRef = React.useRef(null);
+    const pushEditorEntry = () => {
+        if (!window.history.state?.keepitEditor) window.history.pushState({ keepitEditor: true }, '');
+    };
+    React.useEffect(() => {
+        const onPopState = () => {
+            if (pendingHistoryBacks > 0) {
+                pendingHistoryBacks--;
+                if (isOpenRef.current) pushEditorEntry(); // Another note was opened in the meantime
+                return;
             }
-        } else if (liveTime > 0 && !contentChanged && !titleChanged) {
-            // Keep timestamps in sync even if within the threshold to prevent cumulative drift
-            setLastSavedAt(liveTime);
-        }
-    }, [liveNote, lastSavedAt, isOpen, initialNote?.id, content, title, hasConflict, isReady, collapsedLines]);
+            if (isOpenRef.current && !requestCloseRef.current()) pushEditorEntry();
+        };
+        window.addEventListener('popstate', onPopState);
+        return () => window.removeEventListener('popstate', onPopState);
+    }, []);
+    React.useEffect(() => {
+        if (!isOpen) return;
+        pushEditorEntry();
+        return () => {
+            if (window.history.state?.keepitEditor) { pendingHistoryBacks++; window.history.back(); }
+        };
+    }, [isOpen]);
 
-    const handleOverwrite = () => {
+    // Load another version into the editor. The replaced text stays reachable with Undo.
+    const loadLiveNote = () => {
+        const live = noteToDraft(liveNote);
+        flushPendingHistory();
+        const caret = document.activeElement === editorRef.current ? getEditorCaretOffset() : null;
+        setTitle(liveNote.title || '');
+        setContent(live.content);
+        if (editorRef.current) editorRef.current.innerHTML = window.parseMarkdown(live.content, collapsedLines);
+        if (caret !== null) restoreEditorCaret(caret);
+        setTags([...live.tags]);
+        setColor(live.color);
+        setAttachments([...live.attachments]);
+        setReminder(live.reminder);
+        savedDraftRef.current = { ...live, content: roundTripMarkdown(live.content) };
+        markSeen(live);
+        markSeen(savedDraftRef.current);
+        pushToHistory({ title: liveNote.title || '', content: savedDraftRef.current.content, tags: live.tags, color: live.color });
+    };
+
+    // Changes from other devices
+    React.useEffect(() => {
+        if (!isOpen || !isReady || !liveNote || hasConflict || !savedDraftRef.current || liveNote.id !== activeIdRef.current) return;
+        const live = noteToDraft(liveNote);
+        const incoming = DRAFT_FIELDS.filter(f => !seenRef.current[f]?.has(draftKey(live[f])));
+        if (incoming.length === 0) return;
+
+        const draft = getDraft();
+        const edited = changedFields(draft);
+        if (incoming.includes('content') || incoming.includes('title')) {
+            // Ask when there is unsaved text here, or text saved so recently that the other
+            // device cannot have seen it. Otherwise simply show the newer version.
+            const isEditing = edited.includes('content') || edited.includes('title') || Date.now() - lastSaveRef.current < 60000;
+            if (isEditing) setHasConflict(true); else loadLiveNote();
+            return;
+        }
+        // Tags, color and the like: take the new value unless it was also changed here
+        const setters = { tags: setTags, color: setColor, attachments: setAttachments, reminder: setReminder };
+        incoming.filter(f => !edited.includes(f)).forEach(f => {
+            setters[f](live[f]);
+            savedDraftRef.current = { ...savedDraftRef.current, [f]: live[f] };
+        });
+        markSeen(live);
+    }, [liveNote, isOpen, hasConflict, isReady]);
+
+    const endConflict = () => {
+        localStorage.removeItem(conflictDraftKey());
         setHasConflict(false);
         setShowComparison(false);
-        // Update our 'lastSavedAt' to now so we don't trigger again immediately
-        setLastSavedAt(Date.now() / 1000);
-        handleInternalSaveAndClose();
+    };
+
+    const handleOverwrite = () => {
+        if (liveNote) {
+            const live = noteToDraft(liveNote);
+            markSeen(live);
+            savedDraftRef.current = live;
+        }
+        saveDraft({ silent: false, force: true });
+        endConflict();
+        closeEditor();
     };
 
     const handleRefresh = () => {
         if (!liveNote) return;
-        setTitle(liveNote.title || '');
-        setContent(liveNote.content || '');
-        const parsedHtml = window.parseMarkdown(liveNote.content || '', collapsedLines, !showCompleted);
-        if (editorRef.current) editorRef.current.innerHTML = parsedHtml;
-        setTags(liveNote.tags || []);
-        setAttachments(liveNote.attachments || []);
-        setColor(liveNote.color || 'default');
-        setHasConflict(false);
-        setShowComparison(false);
-        setLastSavedAt(liveNote.updatedAt?.seconds || Date.now() / 1000);
+        loadLiveNote();
+        endConflict();
     };
 
-
+    const handleDiscard = () => {
+        endConflict();
+        savedDraftRef.current = null; // Nothing after this point may save
+        onClose();
+    };
 
     // Enforce cursor position & track selections:
     // 1. Prevents cursor from landing on LI flex container or uneditable widgets (behind checkbox).
@@ -777,8 +906,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     // Handle Content Updates (Debounced or on Blur/Save)
     const handleContentChange = () => {
         if (!editorRef.current) return;
-        isDirtyRef.current = true;
-        lastKeystrokeRef.current = Date.now();
         const markdown = parseHtmlToMarkdown(editorRef.current);
         setContent(markdown);
 
@@ -798,8 +925,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
 
     const handleTitleChange = (e) => {
         const newTitle = e.target.value;
-        isDirtyRef.current = true;
-        lastKeystrokeRef.current = Date.now();
         setTitle(newTitle);
         pushToHistory({ title: newTitle });
     };
@@ -880,7 +1005,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                 
                 // Force re-render to apply sorting
                 const currentMarkdown = parseHtmlToMarkdown(editorRef.current);
-                const newHtml = window.parseMarkdown(currentMarkdown, collapsedLines, !showCompleted);
+                const newHtml = window.parseMarkdown(currentMarkdown, collapsedLines);
 
                 // Preserve scroll
                 const scrollParent = editorRef.current.closest('.overflow-y-auto') || editorRef.current.parentElement;
@@ -970,7 +1095,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
 
     const handleKeyDown = (e) => {
         // Track keystroke for sync lock
-        lastKeystrokeRef.current = Date.now();
 
         const selection = window.getSelection();
 
@@ -1756,45 +1880,42 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         }
     };
 
-    const handleSaveInternal = (shouldClose = true) => {
-        // ✅ ATOMIC DATA CAPTURE: Take a snapshot of everything we want to save right now.
-        const latestContent = editorRef.current ? parseHtmlToMarkdown(editorRef.current) : content;
-
-        const noteToSave = {
-            ...initialNote,
-            title: title.trim(),
-            content: latestContent,
-            tags: [...tags], // Clone array
-            color,
-            isList,
-            shortId,
-            attachments: [...attachments], // Clone array
-            reminder,
-            updatedAt: initialNote.updatedAt // Keep original for context
-        };
-
-        setLastSavedAt(Date.now() / 1000);
-        onSave(noteToSave);
-        if (shouldClose) onClose();
+    const closeEditor = () => {
+        if (closeTimerRef.current) return;
+        setIsClosing(true);
+        closeTimerRef.current = setTimeout(() => {
+            closeTimerRef.current = null;
+            onClose();
+            setIsClosing(false);
+        }, 200);
     };
 
-    const handleInternalSaveAndClose = () => { 
+    // Returns false when the editor has to stay open
+    const handleInternalSaveAndClose = () => {
         if (hasConflict) {
             if (navigator.vibrate) navigator.vibrate([50, 50, 50]);
-            return; 
+            if (setToast) setToast({ message: 'This note changed on another device. Choose which version to keep.', type: 'warning' });
+            return false;
         }
-        handleSaveInternal(false); // Commit data immediately
-        setIsClosing(true); 
-        setTimeout(() => { onClose(); setIsClosing(false); }, 200); 
+        if (closeTimerRef.current) return true;
+        const savedNow = saveDraft({ silent: false });
+        if (!savedNow && lastSaveRef.current && setToast) {
+            setToast({ message: navigator.onLine ? 'Note saved' : "Saved on this device. It will sync when you're back online.", type: 'success' });
+        }
+        closeEditor();
+        return true;
     };
+    requestCloseRef.current = handleInternalSaveAndClose;
 
     const handleBackInternal = () => {
-        handleSaveInternal(false);
+        if (hasConflict) { handleInternalSaveAndClose(); return; }
+        saveDraft();
         if (onBack) onBack();
     };
 
     const handleLinkClickInternal = (tid) => {
-        handleSaveInternal(false);
+        if (hasConflict) { handleInternalSaveAndClose(); return; }
+        saveDraft();
         if (onInternalLinkClick) onInternalLinkClick(tid);
     };
 
@@ -1907,7 +2028,11 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         try {
             const snapshot = await uploadBytes(storageRef, file);
             return await getDownloadURL(snapshot.ref);
-        } catch (error) { console.error("Upload failed", error); return null; }
+        } catch (error) {
+            console.error("Upload failed", error);
+            if (setToast) setToast({ message: "The file couldn't be uploaded, so it was not added.", type: 'error' });
+            return null;
+        }
     };
 
     const recognitionRef = React.useRef(null);
@@ -2010,7 +2135,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                 <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100/50 dark:border-gray-700/50 bg-white/30 dark:bg-black/10 relative z-10">
                     <div className="flex items-center gap-1">
                         {canGoBack && <button onClick={handleBackInternal} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors text-gray-600 dark:text-gray-400" title="Go Back"><Icons.ArrowLeft size={20} /></button>}
-                        <button onClick={handleInternalSaveAndClose} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors text-gray-600 dark:text-gray-400" title="Close Without Saving (If no changes were made)"><Icons.X size={20} /></button>
+                        <button onClick={handleInternalSaveAndClose} className="p-2 hover:bg-black/5 dark:hover:bg-white/10 rounded-full transition-colors text-gray-600 dark:text-gray-400" title="Close (changes are saved automatically)"><Icons.X size={20} /></button>
                     </div>
                     <div className="flex items-center gap-3">
                          {shortId && <div className="text-[10px] font-mono text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded cursor-pointer" onClick={() => { navigator.clipboard.writeText(`::${shortId}`); if(setToast) setToast({ message: 'ID copied!', type: 'success' }); }}>::{shortId}</div>}
@@ -2034,7 +2159,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                                 </button>
                                 <button onClick={handleRefresh} className="flex-1 sm:flex-none px-3 py-1 bg-white/20 hover:bg-white/30 rounded text-[10px] font-bold uppercase transition-colors whitespace-nowrap">Load Remote</button>
                                 <button onClick={handleOverwrite} className="flex-1 sm:flex-none px-3 py-1 bg-white text-red-600 hover:bg-gray-100 rounded text-[10px] font-bold uppercase transition-colors whitespace-nowrap">Overwrite</button>
-                                <button onClick={() => { setHasConflict(false); onClose(); }} className="flex-1 sm:flex-none px-3 py-1 border border-white/40 hover:bg-white/10 rounded text-[10px] font-bold uppercase transition-colors whitespace-nowrap">Discard & Close</button>
+                                <button onClick={handleDiscard} className="flex-1 sm:flex-none px-3 py-1 border border-white/40 hover:bg-white/10 rounded text-[10px] font-bold uppercase transition-colors whitespace-nowrap">Discard & Close</button>
                             </div>
                         </div>
                     )}
@@ -2079,7 +2204,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                                 </div>
                             )}
 
-                            <input type="text" data-lpignore="true" autoComplete="off" placeholder="Title" value={title} onChange={handleTitleChange} ref={titleInputRef} onKeyDown={(e) => { if(e.key==='Enter') editorRef.current?.focus(); }} className="w-full text-xl font-bold placeholder-gray-400 dark:placeholder-gray-500 border-none outline-none bg-transparent dark:text-white relative z-10" />
+                            <input type="text" data-lpignore="true" autoComplete="off" placeholder="Title" value={title} onChange={handleTitleChange} ref={titleInputRef} onKeyDown={(e) => { if(e.key==='Enter') { e.preventDefault(); editorRef.current?.focus(); } }} className="w-full text-xl font-bold placeholder-gray-400 dark:placeholder-gray-500 border-none outline-none bg-transparent dark:text-white relative z-10" />
 
                             <div 
                                 ref={editorRef}
@@ -2098,6 +2223,20 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                                 onPointerDown={handlePointerDown}
                                 onPaste={(e) => {
                                     const text = e.clipboardData.getData('text');
+
+                                    // 0. Images go to storage as attachments: inline image data can
+                                    // push a note over the 1 MB limit, and then it stops saving
+                                    const images = Array.from(e.clipboardData.files || []).filter(f => f.type.startsWith('image/'));
+                                    if (images.length > 0 && !text) {
+                                        e.preventDefault();
+                                        const noteId = activeIdRef.current;
+                                        images.forEach(async (file) => {
+                                            const url = await uploadFileToStorage(file);
+                                            if (!url) return;
+                                            if (activeIdRef.current === noteId || noteId === 'new-note') setAttachments(prev => [...prev, { type: 'image', url }]);
+                                        });
+                                        return;
+                                    }
 
                                     // 1. Handle Internal Note IDs (Mixed text support)
                                     // Regex finds ::abcd or internal://abcd anywhere in the string
@@ -2251,8 +2390,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                         {initialNote?.id && (
                             <>
                                 <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1"></div>
-                                <button onClick={() => { if(onArchive) { onArchive(initialNote); onClose(); } }} className="p-2 text-gray-500 hover:bg-black/5 rounded-full" title={initialNote.isArchived ? "Unarchive" : "Archive"}><Icons.Archive size={18} /></button>
-                                <button onClick={() => { if(onDelete) { onDelete(initialNote.id); onClose(); } }} className="p-2 text-gray-500 hover:bg-red-50 hover:text-red-500 rounded-full" title="Delete"><Icons.Trash size={18} /></button>
+                                <button onClick={() => { if(onArchive) { saveDraft(); onArchive(initialNote); onClose(); } }} className="p-2 text-gray-500 hover:bg-black/5 rounded-full" title={initialNote.isArchived ? "Unarchive" : "Archive"}><Icons.Archive size={18} /></button>
+                                <button onClick={() => { if(onDelete) { saveDraft(); onDelete(initialNote.id); onClose(); } }} className="p-2 text-gray-500 hover:bg-red-50 hover:text-red-500 rounded-full" title="Delete"><Icons.Trash size={18} /></button>
                             </>
                         )}
                     </div>
