@@ -23,7 +23,7 @@ const AudioPlayer = ({ src }) => {
     );
 };
 
-const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, onAddTag, onColorChange, onToggleCheck, onToggleMarkdownCheck, onDeleteCheckItem, isLocked, onUnlockRequest, onArchive, isArchived, onRestore, onReorder, isCollapsed, onShowLinks, onInternalLinkClick, allNotes, isAlarming, onDismissAlarm, saturation = 1, cardBrightness = 1, borderBrightness = 1, matchHeight = true, checklistPadding = 0, bulletPadding = 0, collapsedLines = new Set(), onToggleSection, previewLineLimit = 2, globalPreviewLineLimit = 0, setToast }) => {
+const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, onAddTag, onColorChange, onToggleCheck, onToggleMarkdownCheck, onDeleteCheckItem, isLocked, onUnlockRequest, onArchive, isArchived, onRestore, onReorder, isCollapsed, onShowLinks, onInternalLinkClick, allNotes, isActive, isAlarming, onDismissAlarm, saturation = 1, cardBrightness = 1, borderBrightness = 1, matchHeight = true, checklistPadding = 0, bulletPadding = 0, collapsedLines = new Set(), onToggleSection, previewLineLimit = 2, globalPreviewLineLimit = 0, setToast }) => {
     const [isDragOver, setIsDragOver] = React.useState(false);
     const [showColorPicker, setShowColorPicker] = React.useState(false);
     const [showShareMenu, setShowShareMenu] = React.useState(false);
@@ -104,16 +104,16 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     );
 
     return (
-        <div className="note-card-container relative h-full bg-gray-100 dark:bg-gray-800 rounded-xl">
+        <div data-note={note.color || 'default'} data-on={isActive || undefined} className="k-card note-card-container relative h-full bg-gray-100 dark:bg-gray-800 rounded-xl">
             {swipeOffset > 0 && <div className="swipe-action-bg swipe-action-right opacity-50"><Icons.Trash size={20} /> Trash</div>}
             {swipeOffset < 0 && <div className="swipe-action-bg swipe-action-left opacity-50 ml-auto"><Icons.Archive size={20} /> Archive</div>}
             <div 
                 onClick={() => onEdit(note)} draggable="true" onDragStart={handleDragStart} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd}
-                className={`group relative rounded-xl border-2 shadow-sm hover:shadow-md transition-all cursor-pointer overflow-hidden flex flex-col ${matchHeight ? 'h-full' : ''} ${isDragOver ? 'border-slate-500 bg-slate-50' : 'border-transparent'} ${isAlarming ? 'animate-jiggle ring-4 ring-red-500 z-50' : ''}`}
+                className={`k-card-face group relative rounded-xl border-2 shadow-sm hover:shadow-md transition-all cursor-pointer overflow-hidden flex flex-col ${matchHeight ? 'h-full' : ''} ${isDragOver ? 'border-slate-500 bg-slate-50' : 'border-transparent'} ${isAlarming ? 'animate-jiggle ring-4 ring-red-500 z-50' : ''}`}
                 style={{ transform: `translateX(${swipeOffset}px)` }}
             >
-                <div className={`absolute inset-0 ${colorTheme.bg}`} style={{ filter: `saturate(${saturation}) brightness(${cardBrightness})` }} />
-                <div className={`absolute inset-0 rounded-xl border-2 pointer-events-none z-20 ${colorTheme.border}`} style={{ filter: `brightness(${borderBrightness})` }} />
+                <div className={`k-note-bg absolute inset-0 ${colorTheme.bg}`} style={{ filter: `saturate(${saturation}) brightness(${cardBrightness})` }} />
+                <div className={`k-note-line absolute inset-0 rounded-xl border-2 pointer-events-none z-20 ${colorTheme.border}`} style={{ filter: `brightness(${borderBrightness})` }} />
                 
                 {/* Top Action Icons */}
                 <div className="absolute top-2 right-2 flex gap-1 z-20 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
@@ -126,14 +126,14 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                     </button>
                 </div>
 
-                <div className="p-6 flex-1 relative z-10 overflow-y-auto custom-scrollbar" onClick={handleContentClick}>
+                <div className="k-card-body p-6 flex-1 relative z-10 overflow-y-auto custom-scrollbar" onClick={handleContentClick}>
                     {isTrashed && daysRemaining !== null && (
                         <div className={`mb-3 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${daysRemaining <= 7 ? 'text-red-500 animate-pulse' : 'text-orange-500'}`}>
                             <Icons.AlertTriangle size={12} />
                             Purging in {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'}
                         </div>
                     )}
-                    {note.title && <h3 className="font-semibold text-gray-900 dark:text-white mb-2 line-clamp-2 text-xl pr-8">{note.title}</h3>}
+                    {note.title && <h3 className="k-card-title font-semibold text-gray-900 dark:text-white mb-2 line-clamp-2 text-xl pr-8">{note.title}</h3>}
                     {!isCollapsed && (
                         <div 
                             className="prose dark:prose-invert max-w-none text-gray-600 dark:text-gray-300 whitespace-pre-wrap text-base leading-snug note-preview-content" 
@@ -153,13 +153,13 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                         />
                     )}
                 </div>
-                <div className="px-5 pb-3 flex justify-between items-end relative z-10">
-                    <div className="flex flex-wrap gap-2 flex-1">{note.tags?.slice(0, 3).map(tag => <span key={tag} className="text-xs bg-black/5 dark:bg-white/5 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-600">#{tag}</span>)}</div>
-                    {note.shortId && <div onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(`::${note.shortId}`); if(setToast) setToast({ message: 'ID copied!', type: 'success' }); }} className="text-[10px] font-mono text-gray-400 hover:text-slate-500 cursor-pointer ml-2">::{note.shortId}</div>}
+                <div className="k-card-foot px-5 pb-3 flex justify-between items-end relative z-10">
+                    <div className="flex flex-wrap gap-2 flex-1">{note.tags?.slice(0, 3).map(tag => <span key={tag} className="k-chip text-xs bg-black/5 dark:bg-white/5 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-600">#{tag}</span>)}</div>
+                    {note.shortId && <div onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(`::${note.shortId}`); if(setToast) setToast({ message: 'ID copied!', type: 'success' }); }} className="text-[10px] font-mono text-gray-400 hover:text-slate-500 cursor-pointer ml-2 k-id">::{note.shortId}</div>}
                 </div>
 
                 {/* Bottom Toolbar */}
-                <div className="bg-black/5 dark:bg-black/20 px-3 py-2 border-t border-black/5 dark:border-white/5 flex justify-between items-center opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity relative z-10">
+                <div className="k-card-bar bg-black/5 dark:bg-black/20 px-3 py-2 border-t border-black/5 dark:border-white/5 flex justify-between items-center opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity relative z-10">
                     <span className="text-[10px] text-gray-400 w-16 truncate">{note.updatedAt?.seconds ? new Date(note.updatedAt.seconds * 1000).toLocaleDateString() : 'Just now'}</span>
                     <div className="flex gap-1 items-center relative flex-wrap justify-end">
                         {isTrashed ? (
@@ -197,6 +197,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
 }, (prev, next) => {
     // Custom comparison for React.memo
     if (prev.isCollapsed !== next.isCollapsed) return false;
+    if (prev.isActive !== next.isActive) return false;
     if (prev.isAlarming !== next.isAlarming) return false;
     if (prev.saturation !== next.saturation) return false;
     if (prev.cardBrightness !== next.cardBrightness) return false;

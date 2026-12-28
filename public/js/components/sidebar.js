@@ -37,7 +37,8 @@ const SidebarItem = ({ tag, parentTag, relationshipType, isPinned, isSelected, i
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragOver(true); }}
                 onDragLeave={() => setIsDragOver(false)}
                 onDrop={handleDrop}
-                className={`group relative flex items-center px-3 py-2 rounded-lg text-sm transition-all cursor-pointer mb-1 ${
+                data-depth={Math.min(depth, 3)} data-on={isSelected || undefined}
+                className={`k-tag group relative flex items-center px-3 py-2 rounded-lg text-sm transition-all cursor-pointer mb-1 ${
                     isSelected 
                     ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200 font-medium' 
                     : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
@@ -60,10 +61,10 @@ const SidebarItem = ({ tag, parentTag, relationshipType, isPinned, isSelected, i
                             {relationshipType}
                         </span>
                     )}
-                    {isLocked ? <Icons.Lock size={14} className="text-red-400 shrink-0" /> : <Icons.Tag size={14} className={`shrink-0 ${isSelected ? "text-slate-500" : (isExcluded ? "text-red-400 opacity-50" : "text-gray-400")}`} />}
-                    <span className={`truncate ${isExcluded ? 'line-through opacity-50' : ''}`}>#{tag}</span>
+                    {isLocked ? <Icons.Lock size={14} className="text-red-400 shrink-0" /> : <Icons.Tag size={14} className={`k-tag-icon shrink-0 ${isSelected ? "text-slate-500" : (isExcluded ? "text-red-400 opacity-50" : "text-gray-400")}`} />}
+                    <span className={`truncate ${isExcluded ? 'line-through opacity-50' : ''}`}><span className="k-hash">#</span>{tag}</span>
                 </div>
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-l from-white via-white to-transparent dark:from-gray-850 dark:via-gray-850 pl-4 py-1">
+                <div className="k-tag-tools absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity bg-gradient-to-l from-white via-white to-transparent dark:from-gray-850 dark:via-gray-850 pl-4 py-1">
                     <button 
                         onClick={(e) => { e.stopPropagation(); onToggleExclude(tag); }}
                         className={`p-1 rounded-full hover:bg-gray-200 dark:hover:bg-gray-600 ${isExcluded ? 'text-red-500' : 'text-gray-300 dark:text-gray-500'}`}
