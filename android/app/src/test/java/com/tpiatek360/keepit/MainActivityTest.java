@@ -10,11 +10,13 @@ import android.net.Uri;
 
 import com.google.androidbrowserhelper.trusted.SharingUtils;
 
+import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 import java.util.ArrayList;
@@ -26,9 +28,18 @@ public class MainActivityTest {
     private static final String SITE = "https://test-6826a.web.app/";
     private final Context context = RuntimeEnvironment.getApplication();
 
+    private ActivityController<MainActivity> controller;
+
     private MainActivity open(Intent intent) {
         intent.setClass(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return Robolectric.buildActivity(MainActivity.class, intent).create().get();
+        controller = Robolectric.buildActivity(MainActivity.class, intent).create();
+        return controller.get();
+    }
+
+    // The library counts open launchers, also between tests, and skips a start while one is open
+    @After
+    public void close() {
+        if (controller != null) controller.destroy();
     }
 
     private boolean isInShareMenu(String action, String type) {
