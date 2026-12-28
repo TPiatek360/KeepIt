@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tpiatek360.keepit",
+      "sha256_cert_fingerprints": ["7F:70:1C:61:8A:10:47:05:BF:54:16:84:09:3E:62:6D:B1:AC:BF:B8:99:53:B2:48:C4:A3:13:FD:97:A6:5C:30"]
+    }
+  }
+]
