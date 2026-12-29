@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v18-midnight-nord';
+const CACHE_NAME = 'keepit-pro-v20-stacks-select';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
@@ -16,6 +16,7 @@ const urlsToCache = [
     '/js/components/modals.js',
     '/js/components/sidebar.js',
     '/js/components/cards.js',
+    '/js/components/select.js',
     '/js/components/editor.js',
     '/js/components/graph-view.js',
     '/js/components/stats-view.js',

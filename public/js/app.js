@@ -13,7 +13,8 @@ const SORT_OPTIONS = [
 const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections, isSearching }) => {
     const [isHidden, setIsHidden] = React.useState(() => localStorage.getItem('pinnedCollapsed') === 'true');
     const toggleHidden = () => { localStorage.setItem('pinnedCollapsed', !isHidden); setIsHidden(!isHidden); };
-    const showNotes = isSearching || !isHidden; // A search must never hide a match
+    const isAlwaysOpen = isSearching || !!cardProps.selection; // A search must never hide a match, nor Select all a note it picks
+    const showNotes = isAlwaysOpen || !isHidden;
 
     const columns = React.useMemo(() => {
         const cols = Array.from({ length: colCount }, () => []);
@@ -44,7 +45,7 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections, isSe
     return (
         <div className="mb-8">
             <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1">
-                {isSearching ? (
+                {isAlwaysOpen ? (
                     <span className="flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</span>
                 ) : (
                     <button onClick={toggleHidden} aria-expanded={showNotes} title={showNotes ? 'Hide pinned notes' : 'Show pinned notes'} className="w-full py-3.5 -my-3.5 flex items-center gap-2 font-bold uppercase tracking-widest text-left hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
@@ -67,8 +68,6 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections, isSe
 };
 
 const OthersSection = ({ notesList, showHeader, colCount, cardProps, collapsedSections }) => {
-    if (notesList.length === 0) return null;
-
     const columns = React.useMemo(() => {
         const cols = Array.from({ length: colCount }, () => []);
         const colHeights = Array.from({ length: colCount }, () => 0);
@@ -93,6 +92,8 @@ const OthersSection = ({ notesList, showHeader, colCount, cardProps, collapsedSe
         return cols;
     }, [notesList, colCount]);
 
+    if (notesList.length === 0) return null;
+
     return (
         <div>
             {showHeader && <h3 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-3 pl-1">Others</h3>}
@@ -110,8 +111,6 @@ const OthersSection = ({ notesList, showHeader, colCount, cardProps, collapsedSe
 };
 
 const TagArchivedSection = ({ archivedNotes, colCount, cardProps, collapsedSections, showArchivedForTag, setShowArchivedForTag }) => {
-    if (archivedNotes.length === 0) return null;
-
     const columns = React.useMemo(() => {
         const cols = Array.from({ length: colCount }, () => []);
         const colHeights = Array.from({ length: colCount }, () => 0);
@@ -132,6 +131,8 @@ const TagArchivedSection = ({ archivedNotes, colCount, cardProps, collapsedSecti
         });
         return cols;
     }, [archivedNotes, colCount]);
+
+    if (archivedNotes.length === 0) return null;
 
     return (
         <div className="mt-12 border-t border-gray-200 dark:border-gray-800 pt-6">
@@ -219,13 +220,63 @@ const TagGroupedView = ({ notes, colCount, cardProps, collapsedSections }) => {
     );
 };
 
+// Sorts notes into piles by tag. At the top these are the tags without a parent; inside an open
+// stack, its sub-tags. Every note is in a stack or in "rest", so none can go missing.
+const buildStacks = (notes, path, { tagParents, tagChildren, tagOrders, getAllDescendants }) => {
+    const open = path[path.length - 1];
+    const parentsOf = (tag) => (tagParents[tag] || []).map(p => p.id || p);
+    let names;
+    if (open) {
+        names = [...new Set((tagChildren[open] || []).map(c => c.id))].filter(t => !path.includes(t));
+    } else {
+        const used = [...new Set(notes.flatMap(n => n.tags || []))].sort();
+        const all = new Set([...used, ...Object.keys(tagParents), ...Object.keys(tagParents).flatMap(parentsOf)]);
+        names = [...all].filter(t => parentsOf(t).length === 0);
+        const reached = new Set(names.flatMap(t => getAllDescendants(t)));
+        // Tags that are each other's parent have no top, so the first one stands in
+        used.forEach(t => { if (!reached.has(t)) { names.push(t); getAllDescendants(t).forEach(d => reached.add(d)); } });
+    }
+    const stacks = names.map(tag => {
+        const family = new Set(getAllDescendants(tag));
+        return { tag, count: notes.filter(n => n.tags?.some(t => family.has(t))).length };
+    }).filter(s => s.count > 0).sort((a, b) => (tagOrders[a.tag] || 0) - (tagOrders[b.tag] || 0) || a.tag.localeCompare(b.tag));
+    return { stacks, rest: notes.filter(n => open ? n.tags?.includes(open) : !n.tags?.length) };
+};
+
+const StacksView = ({ stacks, rest, path, onOpen, onDropNote, lockedTags, colCount, cardProps, collapsedSections }) => (
+    <div className="pb-20">
+        {path.length > 0 && (
+            <nav aria-label="Open stack" className="k-crumbs flex flex-wrap items-center mb-3 -mt-2 text-sm text-gray-500 dark:text-gray-400">
+                <button onClick={() => onOpen([])} className="min-h-[44px] pr-2 flex items-center gap-1.5 hover:underline"><Icons.Layers size={16} /> All stacks</button>
+                {path.map((tag, i) => (
+                    <React.Fragment key={tag}>
+                        <Icons.ChevronDown size={14} className="-rotate-90 shrink-0" />
+                        {i < path.length - 1
+                            ? <button onClick={() => onOpen(path.slice(0, i + 1))} className="min-h-[44px] px-2 hover:underline">#{tag}</button>
+                            : <span aria-current="page" className="px-2 font-semibold text-gray-800 dark:text-gray-100">#{tag}</span>}
+                    </React.Fragment>
+                ))}
+            </nav>
+        )}
+        {stacks.length > 0 && (
+            <div className="k-stacks grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-4 mb-8">
+                {stacks.map(s => <StackCard key={s.tag} tag={s.tag} count={s.count} isLocked={lockedTags.includes(s.tag)} onClick={() => onOpen([...path, s.tag])} onDropNote={onDropNote} />)}
+            </div>
+        )}
+        {stacks.length > 0 && rest.length > 0 && <h3 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-3 pl-1">{path.length > 0 ? `Tagged #${path[path.length - 1]}` : 'No tag'}</h3>}
+        <OthersSection notesList={rest} showHeader={false} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
+        {stacks.length === 0 && rest.length === 0 && <window.EmptyState type="folder" />}
+    </div>
+);
+
 const VIEW_TYPES = [
     ['all', 'All types'], ['reminder', 'Reminders'], ['list', 'Lists'], ['image', 'Images'], ['audio', 'Audio'], ['link', 'Links']
 ];
 
 // Header used by every look except Classic: search stays visible and the rest sits in one labelled menu
 const SimpleHeader = () => {
-    const { isSidebarOpen, setIsSidebarOpen, searchQuery, setSearchQuery, typeFilter, setTypeFilter, isCollapsed, setIsCollapsed, sortOrder, setSortOrder, setIsSettingsOpen } = useUI();
+    const { isSidebarOpen, setIsSidebarOpen, searchQuery, setSearchQuery, typeFilter, setTypeFilter, isCollapsed, setIsCollapsed, sortOrder, setSortOrder, setIsSettingsOpen, currentView, viewLayout, setViewLayout, startSelecting } = useUI();
+    const showsCards = currentView !== 'graph' && currentView !== 'stats';
     const { mobileLayout, setMobileLayout, look } = useSettings();
     const [open, setOpen] = React.useState(false);
     const menuRef = React.useRef(null);
@@ -236,7 +287,7 @@ const SimpleHeader = () => {
         document.addEventListener('keydown', close);
         return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
     }, [open]);
-    const changed = typeFilter !== 'all' || isCollapsed;
+    const changed = typeFilter !== 'all' || isCollapsed || viewLayout === 'stacks';
 
     return (
         <header className="k-head">
@@ -254,6 +305,8 @@ const SimpleHeader = () => {
                         <label>Show<select id="k-type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>{VIEW_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                         <label className="k-check"><input id="k-collapse" type="checkbox" checked={isCollapsed} onChange={() => setIsCollapsed(!isCollapsed)} /> Titles only</label>
                         {look !== 'split' && <label className="k-check k-phone-only"><input id="k-two" type="checkbox" checked={mobileLayout === 'grid-2'} onChange={() => setMobileLayout(mobileLayout === 'grid-1' ? 'grid-2' : 'grid-1')} /> Two columns</label>}
+                        {showsCards && <label className="k-check"><input id="k-stacks" type="checkbox" checked={viewLayout === 'stacks'} onChange={() => setViewLayout(viewLayout === 'grid' ? 'stacks' : 'grid')} /> Stacks by tag</label>}
+                        {showsCards && <button id="k-select" className="k-menu-btn" onClick={() => { setOpen(false); startSelecting(); }}><Icons.CheckSquare size={18} /> Select notes</button>}
                     </div>
                 )}
             </div>
@@ -262,13 +315,17 @@ const SimpleHeader = () => {
     );
 };
 
-const Header = () => useSettings().look === 'classic' ? <ClassicHeader /> : <SimpleHeader />;
+const Header = () => {
+    const { look } = useSettings();
+    if (useUI().isSelectMode) return null; // The bar for picking notes takes its place
+    return look === 'classic' ? <ClassicHeader /> : <SimpleHeader />;
+};
 
 const ClassicHeader = () => {
     const { 
         isSidebarOpen, setIsSidebarOpen, searchQuery, setSearchQuery,
         typeFilter, setTypeFilter, isCollapsed, setIsCollapsed,
-        viewLayout, setViewLayout, isSelectMode, setIsSelectMode,
+        viewLayout, setViewLayout, startSelecting, currentView,
         sortOrder, setSortOrder, setIsSettingsOpen
     } = useUI();
     const { mobileLayout, setMobileLayout } = useSettings();
@@ -276,7 +333,7 @@ const ClassicHeader = () => {
     const [isSortMenuOpen, setIsSortMenuOpen] = React.useState(false);
     const sortMenuRef = React.useRef(null);
 
-    const toggleSelectMode = () => setIsSelectMode(!isSelectMode);
+    const showsCards = currentView !== 'graph' && currentView !== 'stats';
     const toggleCollapse = () => setIsCollapsed(!isCollapsed);
     const handleSortChange = (e) => setSortOrder(e.target.value);
 
@@ -301,9 +358,9 @@ const ClassicHeader = () => {
                     <button onClick={() => setIsMobileSearchOpen(true)} className="lg:hidden px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg"><Icons.Search size={20} /></button>
                     <div className="relative sm:mr-1"><select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="appearance-none bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium pl-2 pr-5 sm:pr-6 py-1.5 rounded-lg cursor-pointer focus:outline-none hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"><option value="all">All Types</option><option value="reminder">Reminders</option><option value="list">Lists</option><option value="image">Images</option><option value="audio">Audio</option><option value="link">Links</option></select><Icons.ChevronDown size={12} className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400" /></div>
                     <button onClick={toggleCollapse} className="px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg" title={isCollapsed ? "Expand Notes" : "Collapse Notes"}>{isCollapsed ? <Icons.ChevronUp size={20} /> : <Icons.ChevronDown size={20} />}</button>
-                    <button onClick={() => setViewLayout(viewLayout === 'grid' ? 'stacks' : 'grid')} className="px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg" title={viewLayout === 'grid' ? "Switch to Stacks View" : "Switch to Grid View"}>{viewLayout === 'grid' ? <Icons.Layers size={20} /> : <Icons.Grid size={20} />}</button>
+                    {showsCards && <button onClick={() => setViewLayout(viewLayout === 'grid' ? 'stacks' : 'grid')} aria-pressed={viewLayout === 'stacks'} className={`px-1.5 py-2 sm:p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 ${viewLayout === 'stacks' ? 'bg-slate-200 text-slate-800 dark:bg-slate-600 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`} title={viewLayout === 'grid' ? "Switch to Stacks View" : "Switch to Grid View"}><Icons.Layers size={20} /></button>}
                     <button onClick={() => setMobileLayout(mobileLayout === 'grid-1' ? 'grid-2' : 'grid-1')} className="lg:hidden px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg" title={mobileLayout === 'grid-1' ? "Switch to 2 Columns" : "Switch to 1 Column"}>{mobileLayout === 'grid-1' ? <Icons.Grid size={20} /> : <Icons.Square size={20} />}</button>
-                    <button onClick={toggleSelectMode} className={`px-1.5 py-2 sm:p-2 rounded-lg transition-colors ${isSelectMode ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/40 dark:text-slate-200' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700'}`} title={isSelectMode ? "Exit Select Mode" : "Select Notes"}><Icons.CheckSquare size={20} /></button>
+                    {showsCards && <button onClick={startSelecting} className="px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg" title="Select Notes"><Icons.CheckSquare size={20} /></button>}
                     <div className="relative" ref={sortMenuRef}><button onClick={() => setIsSortMenuOpen(!isSortMenuOpen)} className="lg:hidden px-1.5 py-2 sm:p-2 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 rounded-lg flex items-center gap-1"><Icons.RotateCcw size={20} className="transform -rotate-90 text-gray-400" /></button>
                         {isSortMenuOpen && <div className="absolute right-0 mt-2 w-56 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 py-1 z-50 animate-fade-in lg:hidden"><div className="px-4 py-2 border-b border-gray-50 dark:border-gray-700"><p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Sort By</p></div>{SORT_OPTIONS.map(opt => (<button key={opt.value} onClick={() => { setSortOrder(opt.value); setIsSortMenuOpen(false); }} className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between ${sortOrder === opt.value ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'}`}>{opt.label}{sortOrder === opt.value && <Icons.Check size={14} />}</button>))}</div>}
                         <select onChange={handleSortChange} value={sortOrder} className="hidden lg:block p-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg outline-none focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500 dark:text-white">{SORT_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
@@ -692,7 +749,7 @@ const MainContent = () => {
     const { 
         currentView, viewLayout, debouncedSearchQuery, 
         selectedTags, setSelectedTags, 
-        isSelectMode, setIsSelectMode, 
+        isSelectMode, stopSelecting, 
         selectedNoteIds, setSelectedNoteIds, 
         collapsedSections, toggleSectionCollapse,
         isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory, setNoteHistory,
@@ -709,7 +766,7 @@ const MainContent = () => {
         isNoteLocked, maskLockedNotes, saturation, cardBrightness, borderBrightness, matchHeight, 
         checklistPadding, bulletPadding, previewLineLimit, globalPreviewLineLimit, getAllDescendants, excludedTags, mobileLayout, linkOpenBehavior, setLinkOpenBehavior,
         maxColumns, setMaxColumns, look,
-        knownTags, tagParents, tagLayout, savedViewport, snapshots, relationshipTypes,
+        knownTags, tagParents, tagChildren, tagOrders, lockedTags, tagLayout, savedViewport, snapshots, relationshipTypes,
         handleSaveTagLayout, handleBatchSaveLayout, handleSaveSnapshot, handleLoadSnapshot, handleDeleteSnapshot,
         handleMoveTag, handleUpdateRelationship
     } = useSettings();
@@ -724,6 +781,28 @@ const MainContent = () => {
     React.useEffect(() => {
         setShowArchivedForTag(false);
     }, [selectedTags]);
+
+    // Stacks: a tag picked in the sidebar is the starting point, and stackPath holds the stacks opened from there
+    const mainRef = React.useRef(null);
+    const [stackPath, setStackPath] = React.useState([]);
+    React.useEffect(() => { setStackPath([]); }, [currentView, selectedTags, viewLayout]);
+    React.useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [stackPath]);
+    const showsCards = currentView !== 'graph' && currentView !== 'stats';
+    const showStacks = showsCards && viewLayout === 'stacks' && !debouncedSearchQuery; // A search lists its matches
+    const startTags = selectedTags.length === 1 && selectedTags[0] !== 'shared' ? selectedTags : [];
+    const openPath = showStacks ? [...startTags, ...stackPath] : [];
+    const openStack = (path) => {
+        if (path.length < startTags.length) setSelectedTags([]);
+        else setStackPath(path.slice(startTags.length));
+    };
+    window.useBackToClose(showStacks && stackPath.length > 0 && !isEditorOpen && stackPath.length, () => setStackPath(path => path.slice(0, -1)));
+
+    // Only notes on screen can be picked, so moving elsewhere starts over
+    React.useEffect(() => {
+        if (!isSelectMode) return;
+        if (showsCards) setSelectedNoteIds(new Set()); else stopSelecting();
+    }, [currentView, selectedTags, stackPath, viewLayout]);
+    window.useBackToClose(isSelectMode, stopSelecting);
 
     React.useEffect(() => {
         const handleResize = () => setWinWidth(window.innerWidth);
@@ -900,7 +979,18 @@ const MainContent = () => {
             if (isNoteLocked(target)) requireUnlock(openTarget); else openTarget();
         },
         isLocked: isNoteLocked,
-        setToast
+        setToast,
+        selection: !isSelectMode ? null : {
+            ids: selectedNoteIds,
+            toggle: (note) => {
+                if (isNoteLocked(note)) { unlockSession(); return; }
+                setSelectedNoteIds(prev => {
+                    const next = new Set(prev);
+                    if (!next.delete(note.id)) next.add(note.id);
+                    return next;
+                });
+            }
+        }
     };
 
     // Cards only redraw when their own note changes, so give them a link handler that always
@@ -931,8 +1021,20 @@ const MainContent = () => {
         });
     }, [notes, selectedTags, currentView, excludedTags, getAllDescendants]);
 
+    const { stacks, rest } = React.useMemo(
+        () => showStacks ? buildStacks(filteredNotes, openPath, { tagParents, tagChildren, tagOrders, getAllDescendants }) : { stacks: [], rest: [] },
+        [showStacks, filteredNotes, openPath.join('\n'), tagParents, tagChildren, tagOrders, getAllDescendants]
+    );
+    const showsArchivedSection = stackPath.length === 0;
+    const pickable = !isSelectMode ? [] : [
+        ...(showStacks ? rest : filteredNotes),
+        ...(showsArchivedSection && showArchivedForTag ? archivedNotesForTag : [])
+    ].filter(n => !isNoteLocked(n));
+
     return (
-        <main data-view={currentView} className={`k-main flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
+        <>
+        {isSelectMode && <window.SelectHeader pickable={pickable} />}
+        <main ref={mainRef} data-view={currentView} className={`k-main flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
             {currentView === 'graph' ? (
                 <window.GraphView 
                     notes={graphNotes} 
@@ -994,6 +1096,11 @@ const MainContent = () => {
                             <EmptyState type={debouncedSearchQuery ? 'search' : currentView} />
                             <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
+                    ) : showStacks ? (
+                        <div>
+                            <StacksView stacks={stacks} rest={rest} path={openPath} onOpen={openStack} onDropNote={addTagToNote} lockedTags={lockedTags} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
+                            {showsArchivedSection && <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />}
+                        </div>
                     ) : sortOrder === 'tag_grouped' ? (
                         <div className="space-y-8">
                             <TagGroupedView 
@@ -1013,8 +1120,10 @@ const MainContent = () => {
                     )}
                 </div>
             )}
-            {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: [], shortId: window.generateShortId() }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
+            {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: openPath.slice(-1), shortId: window.generateShortId() }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
         </main>
+        {isSelectMode && <window.SelectBar pickable={pickable} />}
+        </>
     );
 };
 

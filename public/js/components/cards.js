@@ -239,26 +239,35 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     return true;
 });
 
-const StackCard = ({ tag, count, onClick, notes, onDropNote, onReorder, saturation = 1, cardBrightness = 1, borderBrightness = 1 }) => {
+// A pile of notes that carry a tag or one of its sub-tags. Dropping a note on it adds the tag.
+const StackCard = ({ tag, count, isLocked, onClick, onDropNote }) => {
     const [isDragOver, setIsDragOver] = React.useState(false);
-    const filterStyle = { filter: `saturate(${saturation}) brightness(${cardBrightness})` };
-    const handleDragStart = (e) => e.dataTransfer.setData("application/json", JSON.stringify({ type: 'STACK', tag }));
-    const handleDrop = (e) => { e.preventDefault(); e.stopPropagation(); setIsDragOver(false); try { const data = JSON.parse(e.dataTransfer.getData("application/json")); if (data.type === 'NOTE') onDropNote(data.id, tag); else if (data.type === 'STACK' && data.tag !== tag) onReorder(data.tag, tag); } catch (err) {} };
+    const handleDrop = (e) => {
+        e.preventDefault(); setIsDragOver(false);
+        try {
+            const data = JSON.parse(e.dataTransfer.getData("application/json"));
+            if (data.type === 'NOTE') onDropNote(data.id, tag);
+        } catch (err) { console.error(err); }
+    };
+    const sheet = 'absolute rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm';
     return (
-        <div onClick={onClick} draggable="true" onDragStart={handleDragStart} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop} className={`relative w-full h-48 cursor-pointer group transition-all duration-300 ${isDragOver ? 'scale-105 z-30' : 'hover:-translate-y-1'}`}>
-            <div className={`absolute top-0 left-0 w-full h-full rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm z-0 transform translate-x-2 translate-y-2 bg-white dark:bg-gray-800`} style={filterStyle} />
-            <div className={`absolute top-0 left-0 w-full h-full rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm z-10 transform translate-x-1 translate-y-1 bg-white dark:bg-gray-800`} style={filterStyle} />
-            <div className={`absolute top-0 left-0 w-full h-full rounded-xl border-2 ${isDragOver ? 'border-slate-500 bg-slate-50' : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800'} shadow-md z-20 flex flex-col items-center justify-center p-4`} style={filterStyle}>
-                <div className="bg-slate-100 dark:bg-slate-900/30 p-3 rounded-full mb-3 text-slate-600"><Icons.Tag size={24} /></div>
-                <h3 className="font-bold text-lg text-gray-800 dark:text-gray-100 mb-1 truncate max-w-full px-2">#{tag}</h3>
-                <span className="text-xs font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded-full">{count} Notes</span>
-            </div>
-        </div>
+        <button onClick={onClick} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop}
+            className={`k-stack relative block w-full h-36 text-left transition-transform duration-200 ${isDragOver ? 'scale-105' : 'hover:-translate-y-0.5'}`}>
+            <span className={`k-stack-under ${sheet} inset-0 left-2 top-2`} />
+            <span className={`k-stack-under ${sheet} inset-1`} />
+            <span className={`k-stack-face ${sheet} inset-0 right-2 bottom-2 flex flex-col items-center justify-center gap-1.5 p-3 ${isDragOver ? 'ring-2 ring-slate-500' : ''}`}>
+                <span className="k-stack-icon text-slate-500 dark:text-slate-400">{isLocked ? <Icons.Lock size={20} /> : <Icons.Layers size={20} />}</span>
+                <span className="k-stack-name font-semibold text-gray-800 dark:text-gray-100 truncate max-w-full">#{tag}</span>
+                <span className="k-stack-count text-xs text-gray-500 dark:text-gray-400">{count === 1 ? '1 note' : `${count} notes`}</span>
+            </span>
+        </button>
     );
 };
 
 const VirtualNoteCard = (props) => {
     const isMobile = window.innerWidth < 768;
+    const { selection } = props; // Set while notes are being picked: { ids, toggle }
+    const isPicked = !!selection?.ids.has(props.note.id);
     
     // 1. Initial Height Estimation
     const estimateHeight = () => {
@@ -333,10 +342,10 @@ const VirtualNoteCard = (props) => {
         <div 
             ref={containerRef} 
             style={placeholderStyle}
-            className={`w-full ${!isVisible ? 'bg-gray-100/30 dark:bg-gray-800/30 rounded-xl border border-dashed border-gray-200 dark:border-gray-700' : ''}`}
+            className={`w-full relative ${!isVisible ? 'bg-gray-100/30 dark:bg-gray-800/30 rounded-xl border border-dashed border-gray-200 dark:border-gray-700' : ''}`}
         >
             {isVisible ? (
-                <NoteCard {...props} />
+                <div inert={selection ? '' : undefined}><NoteCard {...props} /></div>
             ) : (
                 <div className="p-6 opacity-20 pointer-events-none">
                     {props.note.title && <div className="h-6 bg-gray-300 dark:bg-gray-600 rounded w-3/4 mb-4"></div>}
@@ -345,6 +354,13 @@ const VirtualNoteCard = (props) => {
                         <div className="h-4 bg-gray-200 dark:bg-gray-700 rounded w-5/6"></div>
                     </div>
                 </div>
+            )}
+            {/* While picking, this covers the card, so a tap picks the note and nothing on it can be pressed or swiped */}
+            {selection && (
+                <button role="checkbox" aria-checked={isPicked} aria-label={props.isLocked ? 'Locked note' : `Select ${props.note.title || 'untitled note'}`} onClick={() => selection.toggle(props.note)}
+                    className={`k-pick absolute inset-0 z-30 rounded-xl ${isPicked ? 'ring-4 ring-inset ring-slate-600 dark:ring-slate-300 bg-slate-500/20' : ''}`}>
+                    {!props.isLocked && <span className={`k-pick-mark absolute top-2 right-2 w-7 h-7 rounded-full border-2 flex items-center justify-center ${isPicked ? 'bg-slate-700 border-slate-700 text-white dark:bg-slate-200 dark:border-slate-200 dark:text-slate-900' : 'bg-white dark:bg-gray-800 border-gray-400 dark:border-gray-400'}`}>{isPicked && <Icons.Check size={16} />}</span>}
+                </button>
             )}
         </div>
     );
