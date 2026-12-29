@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v19-card-share';
+const CACHE_NAME = 'keepit-pro-v21-reminders-stacks';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
@@ -6,6 +6,7 @@ const urlsToCache = [
     '/index.html',
     '/manifest.json',
     '/pwa-icon.png',
+    '/notification-badge.png',
     '/css/style.css',
     '/css/looks.css',
     '/js/firebase-init.js',
@@ -16,6 +17,7 @@ const urlsToCache = [
     '/js/components/modals.js',
     '/js/components/sidebar.js',
     '/js/components/cards.js',
+    '/js/components/select.js',
     '/js/components/editor.js',
     '/js/components/graph-view.js',
     '/js/components/stats-view.js',
@@ -136,54 +138,40 @@ self.addEventListener('fetch', event => {
     }
 });
 
-// --- Web Push and Local Notifications ---
+// --- Reminders (sent by functions/reminders.js) ---
 
-self.addEventListener('push', (event) => {
+self.addEventListener('push', event => {
     let data = {};
-    if (event.data) {
-        try {
-            data = event.data.json();
-        } catch (e) {
-            data = { notification: { body: event.data.text() } };
-        }
-    }
-    
-    const title = data.notification?.title || "KeepIt Pro Reminder";
-    const options = {
-        body: data.notification?.body || "You have a scheduled reminder.",
+    try { data = event.data.json().data || {}; } catch (err) { console.error('Unreadable push message:', err); }
+    const dueAt = Number(data.reminderAt) || Date.now();
+    const time = new Date(dueAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+    event.waitUntil(self.registration.showNotification(data.title || 'KeepIt reminder', {
+        body: `Reminder for ${time}`,
         icon: '/pwa-icon.png',
-        badge: '/favicon-32x32.png',
-        data: {
-            noteId: data.data?.noteId || data.noteId
-        },
-        actions: [
-            { action: 'view', title: 'Open Note' }
-        ],
-        vibrate: [200, 100, 200]
-    };
-    
-    event.waitUntil(self.registration.showNotification(title, options));
+        badge: '/notification-badge.png',
+        tag: `reminder-${data.noteId}`, // A repeated delivery replaces the first one
+        renotify: true,
+        requireInteraction: true,
+        timestamp: dueAt,
+        vibrate: [200, 100, 200],
+        data: { noteId: data.noteId }
+    }));
 });
 
-self.addEventListener('notificationclick', (event) => {
+self.addEventListener('notificationclick', event => {
     event.notification.close();
-    
     const noteId = event.notification.data?.noteId;
-    if (noteId) {
-        const urlToOpen = new URL(`/?note=${noteId}`, self.location.origin).href;
-        
-        event.waitUntil(
-            self.clients.matchAll({ type: 'window', includeUncontrolled: true })
-                .then((windowClients) => {
-                    for (let client of windowClients) {
-                        if (client.url === urlToOpen && 'focus' in client) {
-                            return client.focus();
-                        }
-                    }
-                    if (self.clients.openWindow) {
-                        return self.clients.openWindow(urlToOpen);
-                    }
-                })
-        );
-    }
+    const openNote = async () => {
+        const [client] = await self.clients.matchAll({ type: 'window' });
+        if (client && noteId) {
+            try {
+                const focused = await client.focus();
+                focused.postMessage({ type: 'open-note', noteId });
+                return;
+            } catch (err) { console.warn('Could not reuse the open app:', err); }
+        }
+        await self.clients.openWindow(noteId ? `/?note=${encodeURIComponent(noteId)}` : '/');
+    };
+    event.waitUntil(openNote());
 });

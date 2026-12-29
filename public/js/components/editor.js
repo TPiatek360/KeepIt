@@ -612,6 +612,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             closeTimerRef.current = null;
             setIsClosing(false);
             setShowCompleted(true);
+            setShowReminderInput(false);
             dirtySinceRef.current = null;
             lastSaveRef.current = 0;
             setActiveLink(null);
@@ -2396,12 +2397,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                             )}
                         </div>
 
-                        {!isGuest && <button onClick={() => setShowReminderInput(!showReminderInput)} className={`p-2 rounded-full transition-colors ${reminder ? 'bg-yellow-100 text-yellow-600' : 'text-gray-500 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Set Reminder"><Icons.Bell size={18} /></button>}
-                        {showReminderInput && (
-                            <div className="absolute bottom-full left-0 mb-2 z-50 p-3 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 flex flex-col gap-2 min-w-[250px] animate-fade-in">
-                                <input type="datetime-local" value={reminder} onChange={(e) => setReminder(e.target.value)} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm dark:text-white outline-none focus:border-slate-500 transition-colors" />
-                            </div>
-                        )}
+                        {!isGuest && <button onClick={() => setShowReminderInput(!showReminderInput)} className={`p-2 rounded-full transition-colors ${window.isReminderAhead(reminder) ? 'bg-yellow-100 text-yellow-600' : 'text-gray-500 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Set Reminder"><Icons.Bell size={18} /></button>}
+                        {showReminderInput && !isGuest && <ReminderPicker reminder={reminder} onChange={setReminder} onClose={() => setShowReminderInput(false)} user={user} setToast={setToast} />}
                         
                         <button onMouseDown={(e) => e.preventDefault()} onClick={onInsertChecklist} className="p-2 text-gray-500 hover:bg-black/5 rounded-full" title="Checklist"><Icons.CheckSquare size={18} /></button>
 

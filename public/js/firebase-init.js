@@ -88,7 +88,6 @@ window.onAuthStateChanged = onAuthStateChanged;
 window.signInWithCustomToken = signInWithCustomToken;
 window.messaging = messaging;
 window.getToken = getToken;
-window.FCM_VAPID_KEY = typeof __fcm_vapid_key !== 'undefined' ? __fcm_vapid_key : (window.FCM_VAPID_KEY || '');
 
 // Firestore functions
 window.collection = collection;
