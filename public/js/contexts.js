@@ -364,6 +364,8 @@ const SettingsProvider = ({ children }) => {
         localStorage.setItem('smallSubtags', smallSubtags);
     }, [look, smallSubtags]);
 
+    React.useEffect(() => { localStorage.setItem('notebookSettings', JSON.stringify(notebookSettings)); }, [notebookSettings]);
+
     // 1. Sync FROM server
     React.useEffect(() => {
         if (!user) return;
@@ -383,6 +385,7 @@ const SettingsProvider = ({ children }) => {
                 const locks = docSnap.data()?.lockedTags || [];
                 setLockedTags(locks);
                 setLocksKnown(true);
+                setNotebookSettings({ ...window.NOTEBOOK_DEFAULTS, ...docSnap.data()?.notebookSettings });
                 try { localStorage.setItem(locksKey, JSON.stringify(locks)); } catch (e) {}
             }
             if (docSnap.exists()) {
@@ -391,7 +394,6 @@ const SettingsProvider = ({ children }) => {
                 if (data.theme) setTheme(data.theme);
                 if (data.look) setLook(data.look);
                 if (data.smallSubtags !== undefined) setSmallSubtags(data.smallSubtags);
-                if (data.notebookSettings) setNotebookSettings({ ...window.NOTEBOOK_DEFAULTS, ...data.notebookSettings });
                 if (data.pinnedTags) setPinnedTags(data.pinnedTags);
                 if (data.excludedTags) setExcludedTags(data.excludedTags);
                 if (data.knownTags) setKnownTags(data.knownTags);
@@ -436,7 +438,6 @@ const SettingsProvider = ({ children }) => {
         if (!user || isSyncingFromServer.current) return;
         const timer = setTimeout(() => {
             const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general');
-            localStorage.setItem('notebookSettings', JSON.stringify(notebookSettings));
             localStorage.setItem('fontSize', fontSize);
             localStorage.setItem('fontFamily', fontFamily);
             localStorage.setItem('previewLineLimit', previewLineLimit);
@@ -455,14 +456,14 @@ const SettingsProvider = ({ children }) => {
             localStorage.setItem('maxFavoriteTags', maxFavoriteTags);
             if (!settingsLoaded.current) return;
             setDoc(settingsRef, { 
-                theme, look, smallSubtags, notebookSettings, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
+                theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
                 cardBrightness, borderBrightness, textWrap, matchHeight, 
                 checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns,
                 recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags
             }, { merge: true }).catch(console.error);
         }, 500); 
         return () => clearTimeout(timer);
-    }, [user, theme, look, smallSubtags, notebookSettings, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
+    }, [user, theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
 
     const tagChildren = React.useMemo(() => {
         const children = {};
@@ -494,6 +495,14 @@ const SettingsProvider = ({ children }) => {
         if (!user) return;
         const newExcluded = excludedTags.includes(tag) ? excludedTags.filter(t => t !== tag) : [...excludedTags, tag];
         try { await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { excludedTags: newExcluded }, { merge: true }); } catch(err) {}
+    };
+
+    // Saves only what changed, so a device that was offline can't put back an old list of notebooks
+    const changeNotebookSettings = (part) => {
+        if (!user) return;
+        setNotebookSettings(prev => ({ ...prev, ...part }));
+        setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { notebookSettings: part }, { merge: true })
+            .catch(err => console.error("Notebooks not saved:", err));
     };
 
     const toggleTagPin = async (tag) => {
@@ -684,7 +693,7 @@ const SettingsProvider = ({ children }) => {
 
     return (
         <SettingsContext.Provider value={{
-            theme, setTheme, look, setLook, smallSubtags, setSmallSubtags, notebookSettings, setNotebookSettings, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
+            theme, setTheme, look, setLook, smallSubtags, setSmallSubtags, notebookSettings, changeNotebookSettings, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
             knownTags, setKnownTags, tagParents, setTagParents, tagChildren, tagOrders, setTagOrders,
             tagLayout, setTagLayout, userPin, setUserPin, fontSize, setFontSize, fontFamily, setFontFamily,
             previewLineLimit, setPreviewLineLimit,
@@ -881,6 +890,7 @@ const NoteProvider = ({ children }) => {
                 content: data.content,
                 tags: data.tags || server.tags || [],
                 color: data.color || server.color || 'default',
+                notebook: data.notebook ?? server.notebook ?? '',
                 attachments: data.attachments || server.attachments || [],
                 shortId: window.generateShortId()
             });
@@ -936,7 +946,8 @@ const NoteProvider = ({ children }) => {
     };
     // Changes one or more notes and offers to put them all back exactly as they were.
     // changeFor(note) gives the fields to set, or null to leave that note alone. describe(count) words the message.
-    const changeNotes = (ids, changeFor, describe) => {
+    // With keepsEditTime the notes keep their edit time, and so their place in the list.
+    const changeNotes = (ids, changeFor, describe, { keepsEditTime = false } = {}) => {
         const changes = [], undos = [];
         let notMine = 0;
         ids.forEach(id => {
@@ -952,7 +963,7 @@ const NoteProvider = ({ children }) => {
                 const trashedMs = timeInMs(before.trashedAt);
                 old.trashedAt = before.isTrashed && trashedMs ? new Date(trashedMs) : null;
             }
-            changes.push([{ id, ...change }, true, null]);
+            changes.push([{ id, ...change }, true, keepsEditTime ? editedMs : null]);
             undos.push([{ id, ...old }, true, editedMs]);
         });
         const leftAlone = notMine > 0 ? `${notMine} shared with you can only be changed by the owner.` : '';

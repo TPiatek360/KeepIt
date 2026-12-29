@@ -734,7 +734,9 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         savedDraftRef.current = draft;
         markSeen(draft);
         lastSaveRef.current = Date.now();
-        onSave({ id: activeIdRef.current, ...fields }, silent);
+        // Moving a note to another notebook is not an edit, so it keeps its date
+        const isMove = !isNew && changed.every(f => f === 'notebook');
+        onSave({ id: activeIdRef.current, ...fields }, silent, isMove ? liveNote?.updatedAt?.seconds * 1000 || null : null);
         return true;
     };
     const saveDraftRef = React.useRef(saveDraft);

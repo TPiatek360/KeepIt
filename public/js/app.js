@@ -927,12 +927,12 @@ const MainContent = () => {
         return res;
     }, [notes, debouncedSearchQuery, selectedTags, currentView, sortOrder, alarmingNoteIds, typeFilter, excludedTags, getAllDescendants, semanticScores, isSemanticSearchEnabled]);
 
-    // An open notebook hides the rest, but a search also lists what it finds elsewhere, so nothing is missed
+    // An open notebook hides the rest, but a search or a picked tag also lists what it finds elsewhere, so nothing is missed
     const inOpenNotebook = (n) => openNotebook === 'all' || currentView === 'trash' || notebookOf(n) === openNotebook;
     const filteredNotes = React.useMemo(() => matchingNotes.filter(inOpenNotebook), [matchingNotes, openNotebook, currentView, notebookList]);
     const elsewhereNotes = React.useMemo(
-        () => debouncedSearchQuery ? matchingNotes.filter(n => !inOpenNotebook(n)) : [],
-        [matchingNotes, openNotebook, currentView, notebookList, debouncedSearchQuery]
+        () => (debouncedSearchQuery || (selectedTags.length > 0 && stackPath.length === 0)) ? matchingNotes.filter(n => !inOpenNotebook(n)) : [],
+        [matchingNotes, openNotebook, currentView, notebookList, debouncedSearchQuery, selectedTags, stackPath]
     );
     const elsewhereNames = [...new Set(elsewhereNotes.map(notebookOf))].map(nameOf);
 
@@ -1017,7 +1017,7 @@ const MainContent = () => {
     const archivedNotesForTag = React.useMemo(() => {
         if (currentView !== 'notes' || selectedTags.length === 0) return [];
         return notes.filter(n => {
-            if (n.isTrashed || !n.isArchived || !inOpenNotebook(n)) return false;
+            if (n.isTrashed || !n.isArchived) return false;
             
             // Apply tag selection filter
             const selectedRegular = selectedTags.filter(t => !excludedTags.includes(t));
@@ -1031,7 +1031,7 @@ const MainContent = () => {
             }
             return true;
         });
-    }, [notes, selectedTags, currentView, excludedTags, getAllDescendants, openNotebook, notebookList]);
+    }, [notes, selectedTags, currentView, excludedTags, getAllDescendants]);
 
     const { stacks, rest } = React.useMemo(
         () => showStacks ? buildStacks(filteredNotes, openPath, { tagParents, tagChildren, tagOrders, getAllDescendants }) : { stacks: [], rest: [] },
@@ -1100,7 +1100,7 @@ const MainContent = () => {
             ) : currentView === 'stats' ? (
                 <window.StatsView notes={maskLockedNotes(notes)} allTags={knownTags} />
             ) : (
-                <div className="space-y-8">
+                <div className="space-y-8 pb-20">
                     {currentView === 'archive' && <div className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Archive View</div>}
                     {currentView === 'trash' && <div className="text-sm font-semibold text-red-500 uppercase tracking-wide">Trash Bin</div>}
                     {loading ? (
@@ -1108,14 +1108,12 @@ const MainContent = () => {
                     ) : filteredNotes.length === 0 ? (
                         <div className="space-y-8">
                             {elsewhereNotes.length > 0
-                                ? <p className="pl-1 text-gray-500 dark:text-gray-400">No matches in {nameOf(openNotebook)}.</p>
+                                ? <p className="k-nothing-here pl-1 text-gray-500 dark:text-gray-400">{debouncedSearchQuery ? 'No matches' : `Nothing tagged ${selectedTags.map(t => `#${t}`).join(' and ')}`} in {nameOf(openNotebook)}.</p>
                                 : <EmptyState type={debouncedSearchQuery ? 'search' : currentView} message={!debouncedSearchQuery && openNotebook !== 'all' && selectedTags.length === 0 && currentView === 'notes' ? `Nothing in ${nameOf(openNotebook)} yet.` : undefined} />}
-                            <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
                     ) : showStacks ? (
                         <div>
                             <StacksView stacks={stacks} rest={rest} path={openPath} onOpen={openStack} onDropNote={addTagToNote} lockedTags={lockedTags} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
-                            {showsArchivedSection && <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />}
                         </div>
                     ) : sortOrder === 'tag_grouped' ? (
                         <div className="space-y-8">
@@ -1125,21 +1123,20 @@ const MainContent = () => {
                                 cardProps={cardProps} 
                                 collapsedSections={collapsedSections} 
                             />
-                            <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
                     ) : (
-                        <div className="pb-20">
+                        <div>
                             <PinnedSection isSearching={!!debouncedSearchQuery} notesList={pinnedNotes} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                             <OthersSection notesList={otherNotes} showHeader={pinnedNotes.length > 0} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
-                            <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
                     )}
                     {elsewhereNotes.length > 0 && (
-                        <section className="k-elsewhere pb-20">
+                        <section className="k-elsewhere">
                             <h3 className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-3 pl-1">{elsewhereNames.length === 1 ? `Found in ${elsewhereNames[0]}` : 'Found in other notebooks'} ({elsewhereNotes.length})</h3>
                             <OthersSection notesList={elsewhereNotes} showHeader={false} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                         </section>
                     )}
+                    {!loading && showsArchivedSection && <div><TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} /></div>}
                 </div>
             )}
             {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: openPath.slice(-1), shortId: window.generateShortId(), ...(hasNotebooks && { notebook: openNotebook === 'all' ? newTo : openNotebook }) }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}

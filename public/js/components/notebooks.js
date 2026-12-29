@@ -5,7 +5,7 @@ const HOME_NOTEBOOK = 'dump';
 const NOTEBOOK_DEFAULTS = { on: false, list: [{ id: 'tidy', name: 'Tidy' }, { id: HOME_NOTEBOOK, name: 'Dump' }], share: HOME_NOTEBOOK, fresh: HOME_NOTEBOOK };
 
 const useNotebooks = () => {
-    const { notebookSettings, setNotebookSettings } = window.useSettings();
+    const { notebookSettings, changeNotebookSettings } = window.useSettings();
     const { notebook, setNotebook } = window.useUI();
     const { on, list } = notebookSettings;
     const has = (id) => list.some(b => b.id === id);
@@ -14,10 +14,10 @@ const useNotebooks = () => {
         isOn: on, list,
         current: on && has(notebook) ? notebook : 'all',
         setCurrent: setNotebook,
-        notebookOf: (note) => idOf(note?.notebook),
+        notebookOf: (note) => note?._path ? HOME_NOTEBOOK : idOf(note?.notebook), // A note shared with me carries its owner's notebook
         nameOf: (id) => list.find(b => b.id === idOf(id))?.name || '',
         shareTo: idOf(notebookSettings.share), newTo: idOf(notebookSettings.fresh),
-        change: (part) => setNotebookSettings(prev => ({ ...prev, ...part }))
+        change: changeNotebookSettings
     };
 };
 
@@ -25,7 +25,7 @@ const useMoveToNotebook = () => {
     const { changeNotes } = window.useNotes();
     const { notebookOf, nameOf } = useNotebooks();
     return (ids, id) => changeNotes(ids, (n) => notebookOf(n) === id ? null : { notebook: id },
-        (count) => `${count === 1 ? 'Note' : `${count} notes`} moved to ${nameOf(id)}`);
+        (count) => `${count === 1 ? 'Note' : `${count} notes`} moved to ${nameOf(id)}`, { keepsEditTime: true });
 };
 
 // The switcher above the notes. With a mouse, a note can also be dropped on a notebook.
