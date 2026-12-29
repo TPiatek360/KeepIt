@@ -106,6 +106,10 @@ html:is([data-look="quiet"], [data-look="sticky"], [data-look="split"]) {
     & .k-menu-btn:hover { background: var(--k-hover); }
     & .k-new { background: var(--k-go) !important; color: var(--k-go-ink) !important; }
 
+    /* Notebooks */
+    & .k-book[aria-pressed="true"] { background: var(--k-on) !important; color: var(--k-on-ink) !important; }
+    & .k-book:not([aria-pressed="true"]):hover { background: var(--k-hover); }
+
     /* Picking notes, and stacks */
     & .k-select-count { color: var(--k-ink) !important; }
     & .k-select-bar { background: var(--k-raise) !important; border-color: var(--k-line) !important; }
@@ -234,7 +238,9 @@ html[data-look="split"] {
         & .k-app[data-sidebar="open"] { --side: 16rem; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-main { flex: 1 1 0; width: var(--list); border-right: 1px solid var(--k-line); }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-new { right: auto; left: calc(var(--side) + var(--list) - 72px); bottom: 20px; transition: none; }
-        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar { width: var(--list); border-right: 1px solid var(--k-line); }
+        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-books { width: var(--list); border-right: 1px solid var(--k-line); }
+        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar { width: var(--list); gap: 0; border-right: 1px solid var(--k-line); }
+        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar > button { flex: 1; min-width: 0; padding: 0 0.125rem; }
         & .k-pane { display: grid; place-items: center; position: fixed; left: calc(var(--side) + var(--list)); right: 0; top: 61px; bottom: 0; color: var(--k-mute); font-size: 1rem; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-editor { position: fixed; inset: 61px 0 0 calc(var(--side) + var(--list)); z-index: 40; padding: 0; transition: none; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-backdrop { display: none; }

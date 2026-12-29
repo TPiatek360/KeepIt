@@ -8,6 +8,8 @@ const UIProvider = ({ children }) => {
     const [currentView, setCurrentView] = React.useState('notes');
     const [viewLayout, setViewLayout] = React.useState(() => localStorage.getItem('viewLayout') || 'grid'); // 'grid' or 'stacks'
     React.useEffect(() => { localStorage.setItem('viewLayout', viewLayout); }, [viewLayout]);
+    const [notebook, setNotebook] = React.useState(() => localStorage.getItem('notebook') || 'all'); // Which notebook is on screen
+    React.useEffect(() => { localStorage.setItem('notebook', notebook); }, [notebook]);
     const [searchQuery, setSearchQuery] = React.useState('');
     const [debouncedSearchQuery, setDebouncedSearchQuery] = React.useState('');
     const [tagSearchQuery, setTagSearchQuery] = React.useState('');
@@ -172,7 +174,7 @@ const UIProvider = ({ children }) => {
 
     return (
         <UIContext.Provider value={{
-            currentView, setCurrentView, viewLayout, setViewLayout,
+            currentView, setCurrentView, viewLayout, setViewLayout, notebook, setNotebook,
             searchQuery, setSearchQuery, debouncedSearchQuery, setDebouncedSearchQuery,
             tagSearchQuery, setTagSearchQuery,
             selectedTags, setSelectedTags, isSidebarOpen, setIsSidebarOpen, toast, setToast,
@@ -245,6 +247,9 @@ const SettingsProvider = ({ children }) => {
     const [theme, setTheme] = React.useState(() => localStorage.getItem('theme') || 'system');
     const [look, setLook] = React.useState(() => localStorage.getItem('look') || 'classic'); // 'classic', 'quiet', 'sticky', 'split'
     const [smallSubtags, setSmallSubtags] = React.useState(() => localStorage.getItem('smallSubtags') === 'true');
+    const [notebookSettings, setNotebookSettings] = React.useState(() => {
+        try { return { ...window.NOTEBOOK_DEFAULTS, ...JSON.parse(localStorage.getItem('notebookSettings')) }; } catch (e) { return window.NOTEBOOK_DEFAULTS; }
+    });
     const [pinnedTags, setPinnedTags] = React.useState([]);
     const [lockedTags, setLockedTags] = React.useState([]);
     const [locksKnown, setLocksKnown] = React.useState(false);
@@ -386,6 +391,7 @@ const SettingsProvider = ({ children }) => {
                 if (data.theme) setTheme(data.theme);
                 if (data.look) setLook(data.look);
                 if (data.smallSubtags !== undefined) setSmallSubtags(data.smallSubtags);
+                if (data.notebookSettings) setNotebookSettings({ ...window.NOTEBOOK_DEFAULTS, ...data.notebookSettings });
                 if (data.pinnedTags) setPinnedTags(data.pinnedTags);
                 if (data.excludedTags) setExcludedTags(data.excludedTags);
                 if (data.knownTags) setKnownTags(data.knownTags);
@@ -430,6 +436,7 @@ const SettingsProvider = ({ children }) => {
         if (!user || isSyncingFromServer.current) return;
         const timer = setTimeout(() => {
             const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general');
+            localStorage.setItem('notebookSettings', JSON.stringify(notebookSettings));
             localStorage.setItem('fontSize', fontSize);
             localStorage.setItem('fontFamily', fontFamily);
             localStorage.setItem('previewLineLimit', previewLineLimit);
@@ -448,14 +455,14 @@ const SettingsProvider = ({ children }) => {
             localStorage.setItem('maxFavoriteTags', maxFavoriteTags);
             if (!settingsLoaded.current) return;
             setDoc(settingsRef, { 
-                theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
+                theme, look, smallSubtags, notebookSettings, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, 
                 cardBrightness, borderBrightness, textWrap, matchHeight, 
                 checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns,
                 recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags
             }, { merge: true }).catch(console.error);
         }, 500); 
         return () => clearTimeout(timer);
-    }, [user, theme, look, smallSubtags, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
+    }, [user, theme, look, smallSubtags, notebookSettings, fontSize, fontFamily, previewLineLimit, globalPreviewLineLimit, saturation, cardBrightness, borderBrightness, textWrap, matchHeight, checklistPadding, bulletPadding, mobileLayout, linkOpenBehavior, maxColumns, recentTags, tagUsageCounts, maxRecentTags, maxFavoriteTags]);
 
     const tagChildren = React.useMemo(() => {
         const children = {};
@@ -677,7 +684,7 @@ const SettingsProvider = ({ children }) => {
 
     return (
         <SettingsContext.Provider value={{
-            theme, setTheme, look, setLook, smallSubtags, setSmallSubtags, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
+            theme, setTheme, look, setLook, smallSubtags, setSmallSubtags, notebookSettings, setNotebookSettings, pinnedTags, setPinnedTags, lockedTags, setLockedTags, excludedTags, setExcludedTags,
             knownTags, setKnownTags, tagParents, setTagParents, tagChildren, tagOrders, setTagOrders,
             tagLayout, setTagLayout, userPin, setUserPin, fontSize, setFontSize, fontFamily, setFontFamily,
             previewLineLimit, setPreviewLineLimit,
@@ -711,7 +718,7 @@ const stripLocalFields = (data) => Object.fromEntries(
 const GUEST_FIELDS = ['title', 'content', 'color', 'attachments'];
 const keepGuestFields = (data) => Object.fromEntries(Object.entries(data).filter(([k]) => GUEST_FIELDS.includes(k)));
 // What a note counts as having when a field was never set
-const UNSET_VALUES = { isArchived: false, isTrashed: false, isPinned: false, tags: [], color: 'default', trashedAt: null };
+const UNSET_VALUES = { isArchived: false, isTrashed: false, isPinned: false, tags: [], color: 'default', notebook: '', trashedAt: null };
 const timeInMs = (t) => t?.toMillis?.() ?? (t?.seconds ? t.seconds * 1000 : null);
 const readBuffer = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 

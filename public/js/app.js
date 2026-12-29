@@ -374,7 +374,7 @@ const ClassicHeader = () => {
 const Sidebar = () => {
     const { user, handleLogout } = useAuth();
     const { 
-        isSidebarOpen, setIsSidebarOpen, currentView, setCurrentView, 
+        isSidebarOpen, setIsSidebarOpen, currentView, setCurrentView, setNotebook,
         selectedTags, setSelectedTags, tagSearchQuery, setTagSearchQuery,
         setPromptModal, setToast
     } = useUI();
@@ -385,6 +385,7 @@ const Sidebar = () => {
     } = useSettings();
     const { notes, addTagToNote } = useNotes();
     
+    const { current: openNotebook } = window.useNotebooks();
     const [showUserMenu, setShowUserMenu] = React.useState(false);
     const [collapsedTags, setCollapsedTags] = React.useState(() => {
         try { return new Set(JSON.parse(localStorage.getItem('collapsedTags'))); } catch { return new Set(); }
@@ -546,7 +547,7 @@ const Sidebar = () => {
             <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between"><div className="flex items-center gap-2 font-bold text-lg tracking-tight dark:text-white"><div className="w-6 h-6 bg-yellow-400 rounded flex items-center justify-center"><span className="text-yellow-900 text-xs">K</span></div>KeepIt</div><button onClick={() => setIsSidebarOpen(false)} className="md:hidden p-1 text-gray-400"><Icons.X size={20}/></button></div>
             <div className="flex-1 overflow-y-auto touch-pan-y p-3 custom-scrollbar">
                 <div className="space-y-1 mb-6">
-                    <button onClick={() => { setCurrentView('notes'); setSelectedTags([]); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'notes' && selectedTags.length === 0 ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.FileText size={18} /><span>All Notes</span></button>
+                    <button onClick={() => { setCurrentView('notes'); setSelectedTags([]); setNotebook('all'); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'notes' && selectedTags.length === 0 && openNotebook === 'all' ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.FileText size={18} /><span>All Notes</span></button>
                     <button onClick={() => { setCurrentView('archive'); setSelectedTags([]); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'archive' ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.Archive size={18} /><span>Archive</span></button>
                     <button onClick={() => { setCurrentView('trash'); setSelectedTags([]); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'trash' ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.Trash2 size={18} /><span>Trash</span></button>
                     <div className="h-px bg-gray-100 dark:bg-gray-700 my-4 mx-2"></div>
@@ -771,6 +772,7 @@ const MainContent = () => {
         handleMoveTag, handleUpdateRelationship
     } = useSettings();
     const { semanticSearch, isSemanticSearchEnabled } = window.useSmart();
+    const { isOn: hasNotebooks, list: notebookList, current: openNotebook, notebookOf, nameOf, newTo } = window.useNotebooks();
 
     const { EmptyState } = window;
     const [alarmingNoteIds, setAlarmingNoteIds] = React.useState(new Set());
@@ -785,7 +787,7 @@ const MainContent = () => {
     // Stacks: a tag picked in the sidebar is the starting point, and stackPath holds the stacks opened from there
     const mainRef = React.useRef(null);
     const [stackPath, setStackPath] = React.useState([]);
-    React.useEffect(() => { setStackPath([]); }, [currentView, selectedTags, viewLayout]);
+    React.useEffect(() => { setStackPath([]); }, [currentView, selectedTags, viewLayout, openNotebook]);
     React.useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [stackPath]);
     const showsCards = currentView !== 'graph' && currentView !== 'stats';
     const showStacks = showsCards && viewLayout === 'stacks' && !debouncedSearchQuery; // A search lists its matches
@@ -801,7 +803,7 @@ const MainContent = () => {
     React.useEffect(() => {
         if (!isSelectMode) return;
         if (showsCards) setSelectedNoteIds(new Set()); else stopSelecting();
-    }, [currentView, selectedTags, stackPath, viewLayout]);
+    }, [currentView, selectedTags, stackPath, viewLayout, openNotebook]);
     window.useBackToClose(isSelectMode, stopSelecting);
 
     React.useEffect(() => {
@@ -836,7 +838,7 @@ const MainContent = () => {
     // Further cap by user preference if they set it lower than responsive default
     if (look === 'split') colCount = 1;
 
-    const filteredNotes = React.useMemo(() => {
+    const matchingNotes = React.useMemo(() => {
         const parseSearch = (q) => {
             const terms = []; const regex = /([-+]?"[^"]+")|([-+]?\S+)/g; let m;
             while ((m = regex.exec(q)) !== null) {
@@ -925,6 +927,15 @@ const MainContent = () => {
         return res;
     }, [notes, debouncedSearchQuery, selectedTags, currentView, sortOrder, alarmingNoteIds, typeFilter, excludedTags, getAllDescendants, semanticScores, isSemanticSearchEnabled]);
 
+    // An open notebook hides the rest, but a search also lists what it finds elsewhere, so nothing is missed
+    const inOpenNotebook = (n) => openNotebook === 'all' || currentView === 'trash' || notebookOf(n) === openNotebook;
+    const filteredNotes = React.useMemo(() => matchingNotes.filter(inOpenNotebook), [matchingNotes, openNotebook, currentView, notebookList]);
+    const elsewhereNotes = React.useMemo(
+        () => debouncedSearchQuery ? matchingNotes.filter(n => !inOpenNotebook(n)) : [],
+        [matchingNotes, openNotebook, currentView, notebookList, debouncedSearchQuery]
+    );
+    const elsewhereNames = [...new Set(elsewhereNotes.map(notebookOf))].map(nameOf);
+
     const graphNotes = React.useMemo(() => maskLockedNotes(filteredNotes), [filteredNotes, maskLockedNotes]);
 
     const cardProps = {
@@ -1006,7 +1017,7 @@ const MainContent = () => {
     const archivedNotesForTag = React.useMemo(() => {
         if (currentView !== 'notes' || selectedTags.length === 0) return [];
         return notes.filter(n => {
-            if (n.isTrashed || !n.isArchived) return false;
+            if (n.isTrashed || !n.isArchived || !inOpenNotebook(n)) return false;
             
             // Apply tag selection filter
             const selectedRegular = selectedTags.filter(t => !excludedTags.includes(t));
@@ -1020,7 +1031,7 @@ const MainContent = () => {
             }
             return true;
         });
-    }, [notes, selectedTags, currentView, excludedTags, getAllDescendants]);
+    }, [notes, selectedTags, currentView, excludedTags, getAllDescendants, openNotebook, notebookList]);
 
     const { stacks, rest } = React.useMemo(
         () => showStacks ? buildStacks(filteredNotes, openPath, { tagParents, tagChildren, tagOrders, getAllDescendants }) : { stacks: [], rest: [] },
@@ -1029,12 +1040,14 @@ const MainContent = () => {
     const showsArchivedSection = stackPath.length === 0;
     const pickable = !isSelectMode ? [] : [
         ...(showStacks ? rest : filteredNotes),
+        ...elsewhereNotes,
         ...(showsArchivedSection && showArchivedForTag ? archivedNotesForTag : [])
     ].filter(n => !isNoteLocked(n));
 
     return (
         <>
         {isSelectMode && <window.SelectHeader pickable={pickable} />}
+        <window.NotebookBar />
         <main ref={mainRef} data-view={currentView} className={`k-main flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
             {currentView === 'graph' ? (
                 <window.GraphView 
@@ -1094,7 +1107,9 @@ const MainContent = () => {
                         <div className="flex flex-col items-center justify-center py-20 opacity-50"><Icons.RefreshCw className="animate-spin mb-4" size={32} /></div>
                     ) : filteredNotes.length === 0 ? (
                         <div className="space-y-8">
-                            <EmptyState type={debouncedSearchQuery ? 'search' : currentView} />
+                            {elsewhereNotes.length > 0
+                                ? <p className="pl-1 text-gray-500 dark:text-gray-400">No matches in {nameOf(openNotebook)}.</p>
+                                : <EmptyState type={debouncedSearchQuery ? 'search' : currentView} message={!debouncedSearchQuery && openNotebook !== 'all' && selectedTags.length === 0 && currentView === 'notes' ? `Nothing in ${nameOf(openNotebook)} yet.` : undefined} />}
                             <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
                     ) : showStacks ? (
@@ -1119,9 +1134,15 @@ const MainContent = () => {
                             <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
                     )}
+                    {elsewhereNotes.length > 0 && (
+                        <section className="k-elsewhere pb-20">
+                            <h3 className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-3 pl-1">{elsewhereNames.length === 1 ? `Found in ${elsewhereNames[0]}` : 'Found in other notebooks'} ({elsewhereNotes.length})</h3>
+                            <OthersSection notesList={elsewhereNotes} showHeader={false} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
+                        </section>
+                    )}
                 </div>
             )}
-            {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: openPath.slice(-1), shortId: window.generateShortId() }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
+            {currentView === 'notes' && !isSelectMode && <button aria-label="New note" onClick={() => { window.saveOpenNote?.(); setCurrentNote({ title: '', content: '', tags: openPath.slice(-1), shortId: window.generateShortId(), ...(hasNotebooks && { notebook: openNotebook === 'all' ? newTo : openNotebook }) }); setNoteHistory([]); setIsEditorOpen(true); }} className="k-new fixed bottom-6 right-6 md:bottom-10 md:right-10 w-14 h-14 bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-full shadow-lg hover:shadow-xl transition-all duration-300 flex items-center justify-center z-40 group"><Icons.Plus size={28} className="group-hover:rotate-90 transition-transform duration-300" /></button>}
         </main>
         {isSelectMode && <window.SelectBar pickable={pickable} />}
         </>
@@ -1221,6 +1242,7 @@ const App = () => {
     const { setEmbeddingQueue, isSemanticSearchEnabled } = window.useSmart();
     const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView, unlockSession, requireUnlock, handleInternalLinkClick } = useUI();
     const { look, isNoteLocked, locksKnown } = useSettings();
+    const { isOn: hasNotebooks, shareTo, nameOf } = window.useNotebooks();
     const handledQueryParamRef = React.useRef(false);
     const askedPinForLinkRef = React.useRef(false);
 
@@ -1247,7 +1269,8 @@ const App = () => {
                 content: window.joinSharedText(text, url),
                 tags: [],
                 shortId: window.generateShortId(),
-                attachments
+                attachments,
+                ...(hasNotebooks && { notebook: shareTo })
             });
             setNoteHistory([]);
             setIsEditorOpen(true);
@@ -1331,10 +1354,10 @@ const App = () => {
                 attachments.push({ type: 'image', url: await getDownloadURL(uploaded.ref) });
             }
         }
-        const note = { id, title, content, tags: [], color: 'default', shortId: window.generateShortId(), attachments };
+        const note = { id, title, content, tags: [], color: 'default', shortId: window.generateShortId(), attachments, ...(hasNotebooks && { notebook: shareTo }) };
         handleSaveNote({ ...note, isNew: true }, true); // Kept on the device at once, sent when possible
         if (isEditorOpenRef.current) { // Don't pull the user out of a note they are writing
-            setToast({ message: 'What you shared was added as a new note.', type: 'success' });
+            setToast({ message: hasNotebooks ? `What you shared is in ${nameOf(shareTo)}.` : 'What you shared was added as a new note.', type: 'success' });
             return;
         }
         setCurrentNote(note);

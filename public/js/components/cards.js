@@ -271,6 +271,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     if (prev.note.isArchived !== next.note.isArchived) return false;
     if (prev.note.color !== next.note.color) return false;
     if (prev.note.reminder !== next.note.reminder) return false;
+    if (prev.note.notebook !== next.note.notebook) return false;
     if (JSON.stringify(prev.note.tags) !== JSON.stringify(next.note.tags)) return false;
     
     return true;

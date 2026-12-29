@@ -17,6 +17,7 @@ const urlsToCache = [
     '/js/components/modals.js',
     '/js/components/sidebar.js',
     '/js/components/cards.js',
+    '/js/components/notebooks.js',
     '/js/components/select.js',
     '/js/components/editor.js',
     '/js/components/graph-view.js',

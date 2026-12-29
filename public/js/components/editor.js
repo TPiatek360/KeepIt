@@ -143,14 +143,15 @@ const roundTripMarkdown = (markdown) => {
     return parseHtmlToMarkdown(template.content);
 };
 
-const DRAFT_FIELDS = ['title', 'content', 'tags', 'color', 'attachments', 'reminder'];
+const DRAFT_FIELDS = ['title', 'content', 'tags', 'color', 'attachments', 'reminder', 'notebook'];
 const noteToDraft = (note) => ({
     title: (note?.title || '').trim(),
     content: note?.content || '',
     tags: note?.tags || [],
     color: note?.color || 'default',
     attachments: note?.attachments || [],
-    reminder: note?.reminder || ''
+    reminder: note?.reminder || '',
+    notebook: note?.notebook || ''
 });
 const draftKey = (value) => JSON.stringify(value).replace(/\u200B/g, '').replace(/\u00A0/g, ' ').replace(/\\r\\n/g, '\\n');
 
@@ -168,6 +169,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     
     const [attachments, setAttachments] = React.useState([]);
     const [reminder, setReminder] = React.useState('');
+    const [notebook, setNotebook] = React.useState('');
     const [shortId, setShortId] = React.useState('');
     const [showColorPicker, setShowColorPicker] = React.useState(false);
     const [showShareMenu, setShowShareMenu] = React.useState(false);
@@ -632,6 +634,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             setShortId(initShortId);
             setAttachments(initialNote?.attachments ? [...initialNote.attachments] : []);
             setReminder(initialNote?.reminder || '');
+            setNotebook(initialNote?.notebook || '');
             
             const parsedHtml = window.parseMarkdown(initContent, collapsedLines);
             setInitialHtml(parsedHtml);
@@ -708,7 +711,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         tags: [...tags],
         color,
         attachments: [...attachments],
-        reminder
+        reminder,
+        notebook
     });
 
     const changedFields = (draft) => DRAFT_FIELDS.filter(f => draftKey(draft[f]) !== draftKey(savedDraftRef.current[f]));
@@ -745,7 +749,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         const delay = Math.max(0, Math.min(1500, dirtySinceRef.current + 8000 - Date.now()));
         const timer = setTimeout(() => saveDraftRef.current(), delay);
         return () => clearTimeout(timer);
-    }, [isOpen, isReady, hasConflict, title, content, tags, color, attachments, reminder]);
+    }, [isOpen, isReady, hasConflict, title, content, tags, color, attachments, reminder, notebook]);
 
     // Save at once when the app is hidden or closed: a phone may never bring this page back
     const conflictDraftKey = () => `conflict_draft_${activeIdRef.current}`;
@@ -815,6 +819,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         setColor(live.color);
         setAttachments([...live.attachments]);
         setReminder(live.reminder);
+        setNotebook(live.notebook);
         savedDraftRef.current = { ...live, content: roundTripMarkdown(live.content) };
         markSeen(live);
         markSeen(savedDraftRef.current);
@@ -838,7 +843,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             return;
         }
         // Tags, color and the like: take the new value unless it was also changed here
-        const setters = { tags: setTags, color: setColor, attachments: setAttachments, reminder: setReminder };
+        const setters = { tags: setTags, color: setColor, attachments: setAttachments, reminder: setReminder, notebook: setNotebook };
         incoming.filter(f => !edited.includes(f)).forEach(f => {
             setters[f](live[f]);
             savedDraftRef.current = { ...savedDraftRef.current, [f]: live[f] };
@@ -2441,6 +2446,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                     </div>
                     
                     <div className="flex flex-wrap gap-2 items-center relative">
+                        {!isGuest && <window.NotebookPicker value={notebook} onChange={setNotebook} />}
                         {tags.map(tag => <TagChip key={tag} label={tag} onRemove={isGuest ? undefined : (t) => setTags(tags.filter(x => x !== t))} color="blue" />)}
                         {!isGuest && <div className="relative">
                             <input 
