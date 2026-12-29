@@ -56,6 +56,18 @@ const ReminderPicker = ({ reminder, onChange, onClose, user, setToast }) => {
     );
 };
 
+// Android's Back button or gesture (and Escape) closes what is open instead of leaving the app
+const useBackToClose = (isOpen, onClose) => {
+    const onCloseRef = React.useRef(onClose);
+    onCloseRef.current = onClose;
+    React.useEffect(() => {
+        if (!isOpen || !window.CloseWatcher) return;
+        const watcher = new CloseWatcher();
+        watcher.onclose = () => onCloseRef.current();
+        return () => watcher.destroy();
+    }, [isOpen]);
+};
+
 const TagChip = ({ label, onRemove, onClick, selected = false, color = "blue", className="" }) => {
     const baseClasses = "inline-flex items-center px-3 py-1 rounded-full text-sm font-medium transition-all duration-200 cursor-pointer select-none border";
     const colorClasses = {
@@ -171,6 +183,7 @@ const EmptyState = ({ type = 'notes', message }) => {
     );
 };
 
+window.useBackToClose = useBackToClose;
 window.Toast = Toast;
 window.ReminderPicker = ReminderPicker;
 window.TagChip = TagChip;

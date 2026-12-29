@@ -102,7 +102,17 @@ html:is([data-look="quiet"], [data-look="sticky"], [data-look="split"]) {
     & .k-menu select { display: block; width: 100%; height: 40px; margin-top: 0.25rem; padding: 0 0.5rem; border-radius: 8px; border: 1px solid; background: var(--k-field); font-size: 0.9375rem; }
     & .k-check { display: flex; align-items: center; gap: 0.625rem; min-height: 32px; font-size: 0.9375rem; color: var(--k-ink); }
     & .k-check input { width: 18px; height: 18px; accent-color: var(--k-go); }
+    & .k-menu-btn { display: flex; align-items: center; gap: 0.625rem; min-height: 40px; margin: 0 -0.375rem -0.25rem; padding: 0 0.375rem; border-radius: 8px; font-size: 0.9375rem; color: var(--k-ink); }
+    & .k-menu-btn:hover { background: var(--k-hover); }
     & .k-new { background: var(--k-go) !important; color: var(--k-go-ink) !important; }
+
+    /* Picking notes, and stacks */
+    & .k-select-count { color: var(--k-ink) !important; }
+    & .k-select-bar { background: var(--k-raise) !important; border-color: var(--k-line) !important; }
+    & .k-pick[aria-checked="true"] { --tw-ring-color: var(--k-go); background: color-mix(in srgb, var(--k-go) 14%, transparent); }
+    & .k-pick-mark { background: var(--k-raise) !important; border-color: var(--k-mute) !important; }
+    & .k-pick[aria-checked="true"] .k-pick-mark { background: var(--k-go) !important; border-color: var(--k-go) !important; color: var(--k-go-ink) !important; }
+    & .k-stack > span { border-color: var(--k-line); }
 
     /* Cards */
     & .k-note-line { display: none; }
@@ -170,6 +180,7 @@ html[data-look="sticky"] {
     & .k-card { background: none !important; border-radius: 3px; overflow: visible; }
     & .k-card-face { border-radius: 3px; box-shadow: 0 1px 1px rgb(0 0 0 / 0.2), 0 7px 12px -5px rgb(0 0 0 / 0.38); }
     & .k-card-face:hover { transform: translateY(-2px) !important; }
+    & .k-pick, & .k-stack > span { border-radius: 3px; }
     & .k-note-bg { background: linear-gradient(170deg, color-mix(in srgb, #fff 14%, var(--paper)), var(--paper) 45%); }
     & .k-card-title { font-size: 1.3125rem; font-weight: 800; line-height: 1.18; letter-spacing: -0.015em; }
     & .k-editor input[placeholder="Title"] { font-size: 1.625rem; font-weight: 800; letter-spacing: -0.015em; }
@@ -189,6 +200,15 @@ html[data-look="split"] {
     & .k-card[data-on] { background: var(--k-hover) !important; }
     & .k-card[data-on] .k-card-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; text-decoration-color: var(--k-go); }
     & .k-cols, & .k-col { gap: 0; }
+    /* Stacks are rows in the list, like the notes */
+    & .k-pick { border-radius: 0; }
+    & .k-crumbs { margin: 0; padding: 0.25rem 1rem; border-bottom: 1px solid var(--k-line); }
+    & .k-stacks { display: block; margin: 0; }
+    & .k-stack { height: auto; transform: none; }
+    & .k-stack-under { display: none; }
+    & .k-stack-face { position: static; flex-direction: row; justify-content: flex-start; min-height: 52px; padding: 0.5rem 1rem; gap: 0.625rem; border-width: 0 0 1px; border-radius: 0; box-shadow: none; background: none !important; }
+    & .k-stack:hover .k-stack-face { background: var(--k-hover) !important; }
+    & .k-stack-name { flex: 1; min-width: 0; }
     & .k-card-body { padding: 0.75rem 1rem 0.25rem 2.125rem; overflow: hidden; }
     & .k-card-body::before { content: ''; position: absolute; left: 1rem; top: 1.0625rem; width: 10px; height: 10px; border-radius: 3px; background: var(--hue); }
     & .k-card[data-note="default"] .k-card-body::before { box-shadow: inset 0 0 0 1.5px var(--k-line); }
@@ -214,6 +234,7 @@ html[data-look="split"] {
         & .k-app[data-sidebar="open"] { --side: 16rem; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-main { flex: 1 1 0; width: var(--list); border-right: 1px solid var(--k-line); }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-new { right: auto; left: calc(var(--side) + var(--list) - 72px); bottom: 20px; transition: none; }
+        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar { width: var(--list); border-right: 1px solid var(--k-line); }
         & .k-pane { display: grid; place-items: center; position: fixed; left: calc(var(--side) + var(--list)); right: 0; top: 61px; bottom: 0; color: var(--k-mute); font-size: 1rem; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-editor { position: fixed; inset: 61px 0 0 calc(var(--side) + var(--list)); z-index: 40; padding: 0; transition: none; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-backdrop { display: none; }

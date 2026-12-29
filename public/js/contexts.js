@@ -6,7 +6,8 @@ const UIContext = React.createContext();
 // --- UI Provider ---
 const UIProvider = ({ children }) => {
     const [currentView, setCurrentView] = React.useState('notes');
-    const [viewLayout, setViewLayout] = React.useState('grid');
+    const [viewLayout, setViewLayout] = React.useState(() => localStorage.getItem('viewLayout') || 'grid'); // 'grid' or 'stacks'
+    React.useEffect(() => { localStorage.setItem('viewLayout', viewLayout); }, [viewLayout]);
     const [searchQuery, setSearchQuery] = React.useState('');
     const [debouncedSearchQuery, setDebouncedSearchQuery] = React.useState('');
     const [tagSearchQuery, setTagSearchQuery] = React.useState('');
@@ -71,6 +72,15 @@ const UIProvider = ({ children }) => {
         const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300);
         return () => clearTimeout(timer);
     }, [searchQuery]);
+
+    // Picking several notes to act on together. An open note is put away first, so the two can't clash.
+    const startSelecting = () => {
+        window.saveOpenNote?.();
+        setIsEditorOpen(false);
+        setSelectedNoteIds(new Set());
+        setIsSelectMode(true);
+    };
+    const stopSelecting = () => { setIsSelectMode(false); setSelectedNoteIds(new Set()); };
 
     const handleInternalLinkClick = (targetId, notes) => {
         let target = notes.find(n => n.shortId === targetId || n.id === targetId);
@@ -166,7 +176,7 @@ const UIProvider = ({ children }) => {
             searchQuery, setSearchQuery, debouncedSearchQuery, setDebouncedSearchQuery,
             tagSearchQuery, setTagSearchQuery,
             selectedTags, setSelectedTags, isSidebarOpen, setIsSidebarOpen, toast, setToast,
-            isSessionUnlocked, setIsSessionUnlocked, isSelectMode, setIsSelectMode, selectedNoteIds, setSelectedNoteIds,
+            isSessionUnlocked, setIsSessionUnlocked, isSelectMode, startSelecting, stopSelecting, selectedNoteIds, setSelectedNoteIds,
             collapsedSections, toggleSectionCollapse, setFoldedItems,
             isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory, setNoteHistory,
             isSettingsOpen, setIsSettingsOpen, isShareModalOpen, setIsShareModalOpen,
@@ -700,6 +710,8 @@ const stripLocalFields = (data) => Object.fromEntries(
 // What someone a note is shared with may change. firestore.rules enforces the same list.
 const GUEST_FIELDS = ['title', 'content', 'color', 'attachments'];
 const keepGuestFields = (data) => Object.fromEntries(Object.entries(data).filter(([k]) => GUEST_FIELDS.includes(k)));
+// What a note counts as having when a field was never set
+const UNSET_VALUES = { isArchived: false, isTrashed: false, isPinned: false, tags: [], color: 'default', trashedAt: null };
 const timeInMs = (t) => t?.toMillis?.() ?? (t?.seconds ? t.seconds * 1000 : null);
 const readBuffer = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 
@@ -725,7 +737,8 @@ const NoteProvider = ({ children }) => {
     // Pass isNew with a client-made id to create a note. Saving again with the same id is then
     // always an update, so slow or offline saves cannot create copies.
     // Undo passes editedAt (ms) to give the note back its old edit time, and so its old place in the list.
-    const handleSaveNote = async (noteData, silent = false, editedAt = null) => {
+    // changeNotes passes its own "update", which sends the changes of many notes together.
+    const handleSaveNote = async (noteData, silent = false, editedAt = null, update = updateDoc) => {
         if (!user) return;
         if (noteData._masked) { requireUnlock(); return; } // A locked note's stand-in must never replace the note
         const { id: givenId, isNew: markedNew, ...allFields } = noteData;
@@ -796,7 +809,7 @@ const NoteProvider = ({ children }) => {
 
         try {
             if (isNew) await setDoc(target, payload);
-            else await updateDoc(target, payload);
+            else await update(target, payload);
             if (readBuffer(pendingKey)?._token === token) localStorage.removeItem(pendingKey);
             if (!silent) setToast({ message: "Note saved & synced", type: 'success' });
         } catch (err) {
@@ -894,27 +907,69 @@ const NoteProvider = ({ children }) => {
         if (!user || !noteId || isSharedWithMe(noteId)) return;
         updateDoc(noteRefFor(noteId), { lastViewed: serverTimestamp() }).catch(err => console.warn("Could not record view:", err));
     };
-    // Moves a note to or from the archive or trash, and offers to put it back exactly where it was
-    const moveNote = (id, change, message) => {
-        const before = notesRef.current.find(n => n.id === id);
-        // An edit saved a moment ago (the editor does this just before) may not be in the list yet
-        const unsent = readBuffer(`pending_save_${id}`);
-        const editedMs = unsent?._editedAt || unsent?.localSavedAt || timeInMs(before?.updatedAt);
-        const saved = handleSaveNote({ id, ...change }, true);
-        if (!before || before._path) return saved; // Shared by someone else: nothing was moved
-        const trashedMs = timeInMs(before.trashedAt);
-        const undo = () => {
-            setToast(null);
-            handleSaveNote({
-                id,
-                isArchived: !!before.isArchived,
-                isTrashed: !!before.isTrashed,
-                trashedAt: before.isTrashed && trashedMs ? new Date(trashedMs) : null
-            }, true, editedMs);
+    // Saves changes to many notes in a few large writes. One write per note is slow for hundreds of notes.
+    // Each entry of "changes" holds the first arguments of handleSaveNote.
+    const saveTogether = (changes) => {
+        if (changes.length === 1) return handleSaveNote(...changes[0]);
+        const queue = [];
+        const saves = changes.map(args => handleSaveNote(...args, (target, payload) => new Promise((resolve, reject) => queue.push({ target, payload, resolve, reject }))));
+        const send = (part) => {
+            const batch = writeBatch(db);
+            part.forEach(q => batch.update(q.target, q.payload));
+            batch.commit().then(() => part.forEach(q => q.resolve())).catch(err => {
+                if (part.length === 1) { part[0].reject(err); return; }
+                // One note that can't be saved, such as one deleted elsewhere, must not hold back the rest
+                const half = Math.ceil(part.length / 2);
+                send(part.slice(0, half));
+                send(part.slice(half));
+            });
         };
-        setToast({ message, type: 'success', action: { label: 'Undo', onClick: undo } });
-        return saved;
+        for (let i = 0; i < queue.length; i += 400) send(queue.slice(i, i + 400)); // Firestore allows 500 at once
+        return Promise.all(saves);
     };
+    // Changes one or more notes and offers to put them all back exactly as they were.
+    // changeFor(note) gives the fields to set, or null to leave that note alone. describe(count) words the message.
+    const changeNotes = (ids, changeFor, describe) => {
+        const changes = [], undos = [];
+        let notMine = 0;
+        ids.forEach(id => {
+            const before = notesRef.current.find(n => n.id === id);
+            const change = before && changeFor(before);
+            if (!change) return;
+            if (before._path && !Object.keys(change).every(k => GUEST_FIELDS.includes(k))) { notMine++; return; }
+            // An edit saved a moment ago (the editor does this just before) may not be in the list yet
+            const unsent = readBuffer(`pending_save_${id}`);
+            const editedMs = unsent?._editedAt || unsent?.localSavedAt || timeInMs(before.updatedAt);
+            const old = Object.fromEntries(Object.keys(change).map(k => [k, before[k] ?? UNSET_VALUES[k]]));
+            if ('isTrashed' in change) {
+                const trashedMs = timeInMs(before.trashedAt);
+                old.trashedAt = before.isTrashed && trashedMs ? new Date(trashedMs) : null;
+            }
+            changes.push([{ id, ...change }, true, null]);
+            undos.push([{ id, ...old }, true, editedMs]);
+        });
+        const leftAlone = notMine > 0 ? `${notMine} shared with you can only be changed by the owner.` : '';
+        if (undos.length > 0) {
+            const undo = () => { setToast(null); saveTogether(undos); };
+            setToast({ message: leftAlone ? `${describe(undos.length)}. ${leftAlone}` : describe(undos.length), type: 'success', action: { label: 'Undo', onClick: undo } });
+        } else if (leftAlone) {
+            setToast({ message: "Only the note's owner can do that.", type: 'info' });
+        }
+        if (changes.length > 0) return saveTogether(changes);
+    };
+    // Moves a note to or from the archive or trash
+    const moveNote = (id, change, message) => {
+        const known = notesRef.current.find(n => n.id === id);
+        if (!known || known._path) return handleSaveNote({ id, ...change }, true);
+        return changeNotes([id], () => change, () => message);
+    };
+    const deleteNotesForever = (ids) => Promise.all(ids.filter(id => !isSharedWithMe(id)).map(id => {
+        localStorage.removeItem(`pending_save_${id}`);
+        return deleteDoc(noteRefFor(id));
+    })).catch(err => {
+        console.error("Deleting notes failed:", err);
+        setToast({ message: "Some notes couldn't be deleted.", type: 'error' });
+    });
     const toggleArchive = (note) => moveNote(note.id, { isArchived: !note.isArchived, isTrashed: false },
         note.isArchived ? "Note taken out of the archive" : "Note archived");
     const handleDelete = async (id, currentView, setConfirmModal) => { 
@@ -1269,7 +1324,7 @@ const NoteProvider = ({ children }) => {
 
     return (
         <NoteContext.Provider value={{ 
-            notes, loading, handleSaveNote,
+            notes, loading, handleSaveNote, changeNotes, deleteNotesForever,
             toggleNotePin, toggleArchive, handleDelete, handleRestore, handleViewNote,
             toggleMarkdownCheck, handleDeleteCheckItem, addTagToNote, handleColorChange,
             handleEmail, handleSMS, handleDocDownload, handleCopyForDocs, handleDriveSave, handleShare, handleUnshare,
