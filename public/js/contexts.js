@@ -133,7 +133,26 @@ const UIProvider = ({ children }) => {
         }
     };
 
-    const unlockSession = () => { setPinModalMode('enter'); setIsPinModalOpen(true); };
+    // Runs the action now, or once the right PIN has been entered
+    const afterUnlockRef = React.useRef(null);
+    const requireUnlock = (action) => {
+        if (isSessionUnlocked) { action?.(); return; }
+        afterUnlockRef.current = action || null;
+        setPinModalMode('enter');
+        setIsPinModalOpen(true);
+    };
+    const unlockSession = () => requireUnlock();
+    const closePinModal = () => {
+        afterUnlockRef.current = null;
+        setPendingLockTag(null);
+        setIsPinModalOpen(false);
+    };
+    const finishUnlock = () => {
+        const action = afterUnlockRef.current;
+        setIsSessionUnlocked(true);
+        closePinModal();
+        action?.();
+    };
 
     return (
         <UIContext.Provider value={{
@@ -151,7 +170,7 @@ const UIProvider = ({ children }) => {
             isCollapsed, setIsCollapsed,
             isLinksModalOpen, setIsLinksModalOpen, linkModalNote, setLinkModalNote,
             confirmModal, setConfirmModal, promptModal, setPromptModal,
-            handleInternalLinkClick, handleBack, unlockSession
+            handleInternalLinkClick, handleBack, unlockSession, requireUnlock, closePinModal, finishUnlock
         }}>
             {children}
         </UIContext.Provider>
@@ -203,11 +222,16 @@ const AuthProvider = ({ children }) => {
 // --- Settings Provider ---
 const SettingsProvider = ({ children }) => {
     const { user } = React.useContext(AuthContext);
+    const {
+        setToast, isSessionUnlocked, setIsSessionUnlocked, requireUnlock, finishUnlock,
+        pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen
+    } = React.useContext(UIContext);
     const [theme, setTheme] = React.useState(() => localStorage.getItem('theme') || 'system');
     const [look, setLook] = React.useState(() => localStorage.getItem('look') || 'classic'); // 'classic', 'quiet', 'sticky', 'split'
     const [smallSubtags, setSmallSubtags] = React.useState(() => localStorage.getItem('smallSubtags') === 'true');
     const [pinnedTags, setPinnedTags] = React.useState([]);
     const [lockedTags, setLockedTags] = React.useState([]);
+    const [locksKnown, setLocksKnown] = React.useState(false);
     const [excludedTags, setExcludedTags] = React.useState([]);
     const [knownTags, setKnownTags] = React.useState([]);
     const [tagParents, setTagParents] = React.useState({});
@@ -323,8 +347,22 @@ const SettingsProvider = ({ children }) => {
         if (!user) return;
         const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general');
         settingsLoaded.current = false;
+        // Notes can arrive before the settings, so this device remembers which tags were locked
+        const locksKey = `locked_tags_${user.uid}`;
+        let rememberedLocks = null;
+        try { rememberedLocks = JSON.parse(localStorage.getItem(locksKey)); } catch (e) {}
+        setLockedTags(rememberedLocks || []);
+        setLocksKnown(!!rememberedLocks);
+        setUserPin(null);
+        setIsSessionUnlocked(false);
         const unsubSettings = onSnapshot(settingsRef, (docSnap) => {
-            if (docSnap.exists() || !docSnap.metadata.fromCache) settingsLoaded.current = true;
+            if (docSnap.exists() || !docSnap.metadata.fromCache) {
+                settingsLoaded.current = true;
+                const locks = docSnap.data()?.lockedTags || [];
+                setLockedTags(locks);
+                setLocksKnown(true);
+                try { localStorage.setItem(locksKey, JSON.stringify(locks)); } catch (e) {}
+            }
             if (docSnap.exists()) {
                 isSyncingFromServer.current = true;
                 const data = docSnap.data();
@@ -332,7 +370,6 @@ const SettingsProvider = ({ children }) => {
                 if (data.look) setLook(data.look);
                 if (data.smallSubtags !== undefined) setSmallSubtags(data.smallSubtags);
                 if (data.pinnedTags) setPinnedTags(data.pinnedTags);
-                if (data.lockedTags) setLockedTags(data.lockedTags);
                 if (data.excludedTags) setExcludedTags(data.excludedTags);
                 if (data.knownTags) setKnownTags(data.knownTags);
                 if (data.tagOrders) setTagOrders(data.tagOrders);
@@ -471,12 +508,28 @@ const SettingsProvider = ({ children }) => {
         try { await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { tagGraph: newParentsMap }, { merge: true }); } catch(err) {}
     };
 
-    const toggleTagLock = (tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked) => {
+    const toggleTagLock = (tag) => {
         if (!user) return;
-        if (!userPin) { setPendingLockTag(tag); setPinModalMode('create'); setIsPinModalOpen(true); return; }
-        const newLocked = lockedTags.includes(tag) ? lockedTags.filter(t => t !== tag) : [...lockedTags, tag];
-        try { setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { lockedTags: newLocked }, { merge: true }); } catch(err) {}
+        if (!userPin) {
+            // Without the saved settings we can't tell whether a PIN exists, and must not replace it
+            if (!settingsLoaded.current) { setToast({ message: "Still loading your settings. Try again in a moment.", type: 'info' }); return; }
+            setPendingLockTag(tag); setPinModalMode('create'); setIsPinModalOpen(true);
+            return;
+        }
+        const isLocked = lockedTags.includes(tag);
+        const save = () => setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { lockedTags: isLocked ? arrayRemove(tag) : arrayUnion(tag) }, { merge: true }).catch(console.error);
+        if (isLocked) requireUnlock(save); else save();
     };
+
+    // Until the list of locked tags is known, every tagged note counts as locked
+    const isNoteLocked = React.useCallback(
+        (note) => !isSessionUnlocked && !!note?.tags?.some(t => !locksKnown || lockedTags.includes(t)),
+        [isSessionUnlocked, locksKnown, lockedTags]
+    );
+    // Stand-ins for screens that show several notes at once. handleSaveNote refuses them.
+    const maskLockedNotes = React.useCallback((list) => list.map(n => isNoteLocked(n)
+        ? { ...n, _masked: true, title: 'Locked note', content: '', attachments: [], checklistItems: [] }
+        : n), [isNoteLocked]);
 
     const getAllDescendants = React.useCallback((rootTag, includeSelf = true) => {
         const descendants = new Set();
@@ -490,8 +543,13 @@ const SettingsProvider = ({ children }) => {
         return Array.from(descendants);
     }, [tagChildren]);
 
-    const handleRenameTag = async (oldTag, newTag) => { if (!user) return; try { const snapshot = await getDocs(query(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), where('tags', 'array-contains', oldTag))); const batch = writeBatch(db); snapshot.docs.forEach(docSnap => batch.update(docSnap.ref, { tags: [...new Set((docSnap.data().tags || []).map(t => t === oldTag ? newTag : t))] })); const newParentsMap = { ...tagParents }; if (newParentsMap[oldTag] !== undefined) { newParentsMap[newTag] = newParentsMap[oldTag]; delete newParentsMap[oldTag]; } Object.keys(newParentsMap).forEach(child => { newParentsMap[child] = (newParentsMap[child] || []).map(p => (p.id || p) === oldTag ? { ...p, id: newTag } : p); }); batch.update(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { tagGraph: newParentsMap, knownTags: [...new Set(knownTags.map(t => t === oldTag ? newTag : t))] }); await batch.commit(); } catch(err) {} };
-    const handleDeleteTag = async (tagToDelete) => {
+    const handleRenameTag = async (oldTag, newTag) => { if (!user) return; try { const snapshot = await getDocs(query(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), where('tags', 'array-contains', oldTag))); const batch = writeBatch(db); snapshot.docs.forEach(docSnap => batch.update(docSnap.ref, { tags: [...new Set((docSnap.data().tags || []).map(t => t === oldTag ? newTag : t))] })); const newParentsMap = { ...tagParents }; if (newParentsMap[oldTag] !== undefined) { newParentsMap[newTag] = newParentsMap[oldTag]; delete newParentsMap[oldTag]; } Object.keys(newParentsMap).forEach(child => { newParentsMap[child] = (newParentsMap[child] || []).map(p => (p.id || p) === oldTag ? { ...p, id: newTag } : p); }); const rename = (list) => [...new Set(list.map(t => t === oldTag ? newTag : t))]; batch.update(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { tagGraph: newParentsMap, knownTags: rename(knownTags), lockedTags: rename(lockedTags), pinnedTags: rename(pinnedTags), excludedTags: rename(excludedTags) }); await batch.commit(); } catch(err) {} };
+    const handleDeleteTag = (tagToDelete) => {
+        // Deleting a locked tag also removes its lock
+        if (lockedTags.includes(tagToDelete)) requireUnlock(() => deleteTag(tagToDelete));
+        else deleteTag(tagToDelete);
+    };
+    const deleteTag = async (tagToDelete) => {
         if (!user) return;
         try {
             const snapshot = await getDocs(query(collection(db, 'artifacts', appId, 'users', user.uid, 'notes'), where('tags', 'array-contains', tagToDelete)));
@@ -538,7 +596,10 @@ const SettingsProvider = ({ children }) => {
         console.error('Backup failed:', err);
         reportBackup(err.message === 'offline' ? 'Backup needs an internet connection. Nothing was saved.' : 'Backup failed. Nothing was saved.', 'error');
     };
-    const handleBulkExport = async (notes) => {
+    // Backups hold locked notes in readable form
+    const handleBulkExport = (notes) => lockedTags.length > 0 ? requireUnlock(() => exportBackup(notes)) : exportBackup(notes);
+    const handleDriveBackup = (notes) => lockedTags.length > 0 ? requireUnlock(() => driveBackup(notes)) : driveBackup(notes);
+    const exportBackup = async (notes) => {
         try {
             const backup = await collectBackup(notes);
             const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
@@ -550,7 +611,7 @@ const SettingsProvider = ({ children }) => {
             reportBackup(`Backup downloaded: ${backup.notes.length} notes`, 'success');
         } catch (err) { backupError(err); }
     };
-    const handleDriveBackup = async (notes) => {
+    const driveBackup = async (notes) => {
         try {
             const provider = new GoogleAuthProvider();
             provider.addScope('https://www.googleapis.com/auth/drive.file');
@@ -563,28 +624,31 @@ const SettingsProvider = ({ children }) => {
         } catch (err) { backupError(err); }
     };
 
-    const handlePinSubmit = async (enteredPin, mode, pendingLockTag, setIsSessionUnlocked, setIsPinModalOpen, setPendingLockTag) => {
+    const handlePinSubmit = async (enteredPin, mode) => {
+        const settingsRef = doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general');
+        const hashed = await window.hashPin(enteredPin);
         if (mode === 'create') {
-            try { 
-                const hashed = await window.hashPin(enteredPin); 
-                await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { pin: hashed }, { merge: true }); 
-                setIsSessionUnlocked(true); 
-                setIsPinModalOpen(false); 
-                if (pendingLockTag) { 
-                    const newLocked = [...lockedTags, pendingLockTag]; 
-                    await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { lockedTags: newLocked }, { merge: true }); 
-                    setPendingLockTag(null); 
-                } 
-            } catch (err) { console.error(err); }
-        } else {
-            let match = false;
-            if (userPin?.length === 64) match = (await window.hashPin(enteredPin) === userPin);
-            else { 
-                match = (enteredPin === userPin); 
-                if (match) await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'settings', 'general'), { pin: await window.hashPin(enteredPin) }, { merge: true }); 
-            }
-            if (match) { setIsSessionUnlocked(true); setIsPinModalOpen(false); } 
-            else setToast({ message: "Incorrect PIN", type: "error" });
+            setDoc(settingsRef, { pin: hashed, ...(pendingLockTag ? { lockedTags: arrayUnion(pendingLockTag) } : {}) }, { merge: true })
+                .catch(err => { console.error(err); setToast({ message: "Your PIN couldn't be saved.", type: 'error' }); });
+            finishUnlock();
+            return;
+        }
+        const isHashed = userPin?.length === 64;
+        if (!userPin || (isHashed ? hashed : enteredPin) !== userPin) {
+            setToast({ message: "Incorrect PIN", type: "error" });
+            return;
+        }
+        if (!isHashed) setDoc(settingsRef, { pin: hashed }, { merge: true }).catch(console.error);
+        finishUnlock();
+    };
+    // A forgotten PIN can be replaced after signing in to the same Google account again
+    const handleForgotPin = async () => {
+        try {
+            await reauthenticateWithPopup(auth.currentUser, googleProvider);
+            setPinModalMode('create');
+        } catch (err) {
+            console.error("Could not confirm the account:", err);
+            setToast({ message: "Couldn't confirm it's you, so your PIN hasn't changed.", type: 'error' });
         }
     };
 
@@ -610,7 +674,7 @@ const SettingsProvider = ({ children }) => {
             savedViewport, setSavedViewport, snapshots,
             toggleTagExclude, toggleTagPin, handleMoveTag, toggleTagLock,
             getAllDescendants, handleRenameTag, handleDeleteTag, handleRefreshTags, handleBulkExport, handleDriveBackup,
-            handlePinSubmit,
+            handlePinSubmit, handleForgotPin, isNoteLocked, maskLockedNotes, locksKnown,
             handleSaveTagLayout, handleBatchSaveLayout, handleSaveSnapshot, handleLoadSnapshot, handleDeleteSnapshot
         }}>
             {children}
@@ -626,12 +690,15 @@ const SERVER_TIME_FIELDS = ['updatedAt', 'createdAt', 'lastViewed', 'trashedAt']
 const stripLocalFields = (data) => Object.fromEntries(
     Object.entries(data).filter(([k, v]) => !k.startsWith('_') && k !== 'localSavedAt' && v !== undefined)
 );
+// What someone a note is shared with may change. firestore.rules enforces the same list.
+const GUEST_FIELDS = ['title', 'content', 'color', 'attachments'];
+const keepGuestFields = (data) => Object.fromEntries(Object.entries(data).filter(([k]) => GUEST_FIELDS.includes(k)));
 const readBuffer = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 
 // --- Note Provider ---
 const NoteProvider = ({ children }) => {
     const { user } = React.useContext(AuthContext);
-    const { currentView, setToast, setCurrentNote } = React.useContext(UIContext);
+    const { currentView, setToast, setCurrentNote, requireUnlock } = React.useContext(UIContext);
     const [allOwnedNotes, setOwnedNotes] = React.useState([]); // Every note, including trash
     const ownedNotes = React.useMemo(
         () => allOwnedNotes.filter(n => !!n.isTrashed === (currentView === 'trash')),
@@ -644,6 +711,8 @@ const NoteProvider = ({ children }) => {
         const path = notesRef.current.find(n => n.id === id)?._path; // Set on notes shared by someone else
         return path ? doc(db, path) : doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id);
     };
+
+    const isSharedWithMe = (id) => !!notesRef.current.find(n => n.id === id)?._path;
 
     const registerPushReminders = async () => {
         if (!('serviceWorker' in navigator) || !('Notification' in window) || !window.messaging) {
@@ -678,7 +747,17 @@ const NoteProvider = ({ children }) => {
     // always an update, so slow or offline saves cannot create copies.
     const handleSaveNote = async (noteData, silent = false) => {
         if (!user) return;
-        const { id: givenId, isNew: markedNew, ...rest } = noteData;
+        if (noteData._masked) { requireUnlock(); return; } // A locked note's stand-in must never replace the note
+        const { id: givenId, isNew: markedNew, ...allFields } = noteData;
+        let rest = allFields;
+        if (givenId && isSharedWithMe(givenId)) {
+            rest = keepGuestFields(allFields);
+            const wantsMore = ['isPinned', 'isArchived', 'isTrashed', 'tags', 'reminder', 'relations'].some(f => f in allFields);
+            if (Object.keys(rest).length === 0) {
+                if (wantsMore) setToast({ message: "Only the note's owner can do that.", type: 'info' });
+                return;
+            }
+        }
         const isNew = markedNew || !givenId;
         const id = givenId || window.generateNoteId();
         const payload = { ...stripLocalFields(rest), updatedAt: serverTimestamp() };
@@ -770,7 +849,7 @@ const NoteProvider = ({ children }) => {
         if (buffer._session === PAGE_SESSION || Date.now() - (buffer.localSavedAt || 0) < 20000) return;
 
         const { id, ...rest } = buffer;
-        const data = stripLocalFields(rest);
+        const data = buffer._path ? keepGuestFields(rest) : stripLocalFields(rest);
         SERVER_TIME_FIELDS.forEach(field => delete data[field]);
         const hasText = !!(data.title?.trim() || data.content?.trim());
         const create = (noteId, note) => setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteId), {
@@ -844,13 +923,28 @@ const NoteProvider = ({ children }) => {
     const toggleNotePin = (note) => handleSaveNote({ id: note.id, isPinned: !note.isPinned }, true);
     // Viewing is not an edit: it must not change updatedAt or touch the save buffer
     const handleViewNote = (noteId) => {
-        if (!user || !noteId) return;
+        if (!user || !noteId || isSharedWithMe(noteId)) return;
         updateDoc(noteRefFor(noteId), { lastViewed: serverTimestamp() }).catch(err => console.warn("Could not record view:", err));
     };
     const toggleArchive = (note) => handleSaveNote({ id: note.id, isArchived: !note.isArchived, isTrashed: false }, true);
     const handleDelete = async (id, currentView, setConfirmModal) => { 
         if (!user) return; 
-        if (currentView === 'trash') {
+        if (isSharedWithMe(id)) {
+            const target = noteRefFor(id);
+            setConfirmModal({
+                isOpen: true, title: "Remove Shared Note?", message: "It will disappear from your notes. The owner keeps it.",
+                confirmText: "Remove",
+                onConfirm: async () => {
+                    try {
+                        await updateDoc(target, { sharedWith: arrayRemove(user.email) });
+                        localStorage.removeItem(`pending_save_${id}`);
+                    } catch (err) {
+                        console.error("Leaving shared note failed:", err);
+                        setToast({ message: "The note couldn't be removed.", type: 'error' });
+                    }
+                }
+            });
+        } else if (currentView === 'trash') {
             setConfirmModal({ 
                 isOpen: true, title: "Delete Forever?", message: "This note will be permanently removed.", 
                 confirmText: "Delete Forever", 
@@ -928,6 +1022,16 @@ const NoteProvider = ({ children }) => {
         } 
     };
 
+    const handleUnshare = async (noteId, email) => {
+        try {
+            await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteId), { sharedWith: arrayRemove(email) });
+            setToast({ message: "No longer shared with " + email, type: 'success' });
+        } catch (err) {
+            console.error(err);
+            setToast({ message: "Sharing couldn't be changed", type: 'error' });
+        }
+    };
+
     React.useEffect(() => {
         if (!user) return;
         setLoading(true);
@@ -960,14 +1064,19 @@ const NoteProvider = ({ children }) => {
 
         const sharedQuery = query(collectionGroup(db, 'notes'), where('sharedWith', 'array-contains', user.email));
         const unsubShared = onSnapshot(sharedQuery, (snap) => {
-            setSharedNotes(snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }), _path: d.ref.path })));
+            // _path marks notes that belong to someone else
+            setSharedNotes(snap.docs
+                .filter(d => !d.ref.path.startsWith(colRef.path + '/'))
+                .map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }), _path: d.ref.path })));
         });
 
         return () => { unsubOwned(); unsubShared(); };
     }, [user]);
 
     const notes = React.useMemo(() => {
-        const combined = [...ownedNotes, ...sharedNotes];
+        // Own notes come last so that a shared note can never take the place of one.
+        // A shared note in its owner's trash is out of reach here.
+        const combined = [...sharedNotes.filter(n => !n.isTrashed), ...ownedNotes];
         return Array.from(new Map(combined.map(item => [item.id, item])).values());
     }, [ownedNotes, sharedNotes]);
     notesRef.current = [...allOwnedNotes, ...sharedNotes];
@@ -1138,7 +1247,7 @@ const NoteProvider = ({ children }) => {
             notes, loading, handleSaveNote,
             toggleNotePin, toggleArchive, handleDelete, handleRestore, handleViewNote,
             toggleMarkdownCheck, handleDeleteCheckItem, addTagToNote, handleColorChange,
-            handleEmail, handleSMS, handleDocDownload, handleCopyForDocs, handleDriveSave, handleShare,
+            handleEmail, handleSMS, handleDocDownload, handleCopyForDocs, handleDriveSave, handleShare, handleUnshare,
             handleImportNotes
         }}>
             {children}
