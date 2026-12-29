@@ -81,6 +81,8 @@ html:is([data-look="quiet"], [data-look="sticky"], [data-look="split"]) {
     & .k-hash { display: none; }
     & .k-tag-icon { display: none; }
     & .k-tag-tools { background: var(--k-hover) !important; border-radius: 6px; padding: 2px 4px; }
+    & .k-tag-menu { background: var(--k-hover) !important; }
+    & .k-tag-menu button { color: var(--k-soft); }
 
     & .k-main .dark\:bg-gray-900, & .k-main[data-view="stats"] > div { background-color: var(--k-ground) !important; }
     & .k-main .rounded-full.bg-slate-100 { color: #334155 !important; }

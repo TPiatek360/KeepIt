@@ -549,3 +549,13 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 /* The arrow that folds sub-tags: small to look at, but easy to hit with a finger */
 .k-tag-fold { position: relative; }
 @media (hover: none) { .k-tag-fold::before { content: ''; position: absolute; inset: -10px -6px -10px -12px; } }
+
+/* Tapping a tag opens its options in a line (.k-tag-menu). The small buttons beside the name are for a mouse:
+   on a touchscreen they were invisible but could still be hit by accident */
+.k-tag-menu { animation: k-tag-menu 0.16s ease-out; }
+@keyframes k-tag-menu { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { .k-tag-menu { animation: none; } }
+@media (hover: none) {
+    .k-tag-tools { display: none; }
+    .k-tag { min-height: 40px; }
+}
