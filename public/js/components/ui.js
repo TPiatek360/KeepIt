@@ -1,13 +1,13 @@
 const Toast = ({ message, type = 'success', onClose, action }) => {
-    React.useEffect(() => { const timer = setTimeout(onClose, 3500); return () => clearTimeout(timer); }, [onClose]);
+    React.useEffect(() => { const timer = setTimeout(onClose, action ? 8000 : 3500); return () => clearTimeout(timer); }, [onClose]);
     return (
-        <div className="fixed bottom-4 left-4 z-[70] animate-fade-in">
+        <div role="status" className="fixed left-4 z-[70] animate-fade-in" style={{ bottom: 'calc(1rem + env(safe-area-inset-bottom))' }}>
             <div className="bg-gray-900 dark:bg-gray-700 text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3">
                 {type === 'success' && <Icons.Check size={18} className="text-green-400" />}
                 {type === 'error' && <Icons.X size={18} className="text-red-400" />}
                 <span className="text-sm font-medium">{message}</span>
                 {action && (
-                    <button onClick={action.onClick} className="ml-2 px-3 py-1 rounded-md bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white text-xs font-medium">{action.label}</button>
+                    <button onClick={action.onClick} className="-my-2 -mr-2 ml-1 px-4 min-h-[44px] rounded-md bg-slate-600 hover:bg-slate-500 text-white text-sm font-semibold">{action.label}</button>
                 )}
             </div>
         </div>

@@ -122,7 +122,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     return (
         <div data-note={note.color || 'default'} data-on={isActive || undefined} className="k-card note-card-container relative h-full bg-gray-100 dark:bg-gray-800 rounded-xl">
             {swipeOffset > 0 && <div className="swipe-action-bg swipe-action-right opacity-50"><Icons.Trash size={20} /> Trash</div>}
-            {swipeOffset < 0 && <div className="swipe-action-bg swipe-action-left opacity-50 ml-auto"><Icons.Archive size={20} /> Archive</div>}
+            {swipeOffset < 0 && <div className="swipe-action-bg swipe-action-left opacity-50 ml-auto">{note.isArchived ? <Icons.Unarchive size={20} /> : <Icons.Archive size={20} />} {note.isArchived ? 'Unarchive' : 'Archive'}</div>}
             <div 
                 onClick={() => onEdit(note)} draggable="true" onDragStart={handleDragStart} onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }} onDragLeave={() => setIsDragOver(false)} onDrop={handleDrop} onTouchStart={handleTouchStart} onTouchMove={handleTouchMove} onTouchEnd={handleTouchEnd} onTouchCancel={cancelSwipe}
                 className={`k-card-face group relative rounded-xl border-2 shadow-sm hover:shadow-md transition-all cursor-pointer overflow-hidden flex flex-col ${matchHeight ? 'h-full' : ''} ${isDragOver ? 'border-slate-500 bg-slate-50' : 'border-transparent'} ${isAlarming ? 'animate-jiggle ring-4 ring-red-500 z-50' : ''}`}
@@ -232,6 +232,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     if (prev.note.content !== next.note.content) return false;
     if (prev.note.isPinned !== next.note.isPinned) return false;
     if (prev.note.isTrashed !== next.note.isTrashed) return false;
+    if (prev.note.isArchived !== next.note.isArchived) return false;
     if (prev.note.color !== next.note.color) return false;
     if (JSON.stringify(prev.note.tags) !== JSON.stringify(next.note.tags)) return false;
     
