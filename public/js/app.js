@@ -447,7 +447,7 @@ const Sidebar = () => {
     const swipeToClose = {
         onTouchStart: (e) => {
             if (e.touches.length > 1 || window.innerWidth >= 768) return endSwipe();
-            swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, sideways: null, offset: 0 };
+            swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, sideways: null, offset: 0, start: e.timeStamp };
         },
         onTouchMove: (e) => {
             const swipe = swipeRef.current;
@@ -455,20 +455,29 @@ const Sidebar = () => {
             const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
             if (swipe.sideways === null) {
                 if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
-                swipe.sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+                swipe.sideways = Math.abs(dx) > Math.abs(dy); // Generous, as a thumb moves in an arc
             }
             if (!swipe.sideways) return;
             swipe.offset = Math.min(0, dx);
             sidebarRef.current.style.transition = 'none';
             sidebarRef.current.style.transform = `translateX(${swipe.offset}px)`;
         },
-        onTouchEnd: () => {
-            const offset = swipeRef.current?.offset || 0;
+        onTouchEnd: (e) => {
+            const { offset = 0, start = 0 } = swipeRef.current || {};
+            const isFlick = offset < -20 && -offset / (e.timeStamp - start) > 0.3; // Pixels per millisecond
             endSwipe();
-            if (offset < -60) setIsSidebarOpen(false);
+            if (offset < -60 || isFlick) setIsSidebarOpen(false);
         },
         onTouchCancel: endSwipe
     };
+
+    // A swipe that starts at the screen edge is Android's Back gesture: close the open sidebar then too
+    React.useEffect(() => {
+        if (!isSidebarOpen || window.innerWidth >= 768 || !window.CloseWatcher) return;
+        const watcher = new CloseWatcher();
+        watcher.onclose = () => setIsSidebarOpen(false);
+        return () => watcher.destroy();
+    }, [isSidebarOpen]);
 
     return (
         <>
@@ -476,7 +485,7 @@ const Sidebar = () => {
         {isSidebarOpen && <button aria-label="Close sidebar" onClick={() => setIsSidebarOpen(false)} {...swipeToClose} className="md:hidden fixed inset-0 z-[45] bg-black/40 cursor-default touch-pan-y animate-fade-in" />}
         <div ref={sidebarRef} {...swipeToClose} className={`k-sidebar touch-pan-y ${isSidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full opacity-0'} fixed md:static inset-y-0 left-0 z-50 bg-white dark:bg-gray-850 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out flex flex-col overflow-hidden`}>
             <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between"><div className="flex items-center gap-2 font-bold text-lg tracking-tight dark:text-white"><div className="w-6 h-6 bg-yellow-400 rounded flex items-center justify-center"><span className="text-yellow-900 text-xs">K</span></div>KeepIt</div><button onClick={() => setIsSidebarOpen(false)} className="md:hidden p-1 text-gray-400"><Icons.X size={20}/></button></div>
-            <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto touch-pan-y p-3 custom-scrollbar">
                 <div className="space-y-1 mb-6">
                     <button onClick={() => { setCurrentView('notes'); setSelectedTags([]); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'notes' && selectedTags.length === 0 ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.FileText size={18} /><span>All Notes</span></button>
                     <button onClick={() => { setCurrentView('archive'); setSelectedTags([]); }} className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors ${currentView === 'archive' ? 'bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 font-medium' : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800'}`}><Icons.Archive size={18} /><span>Archive</span></button>
