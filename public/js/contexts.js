@@ -316,7 +316,7 @@ const SettingsProvider = ({ children }) => {
             const isDarkSystem = window.matchMedia('(prefers-color-scheme: dark)').matches;
             if (t === 'system') { if (isDarkSystem) root.classList.add('dark'); }
             else if (t === 'dark') root.classList.add('dark');
-            else if (t === 'midnight' || t === 'nord') { root.classList.add('dark'); root.setAttribute('data-theme', t); }
+            else if (t === 'midnight' || t === 'nord' || t === 'twilight') { root.classList.add('dark'); root.setAttribute('data-theme', t); }
             else if (t === 'sepia') root.setAttribute('data-theme', t);
             
             // Colours the phone's own bars
@@ -326,6 +326,7 @@ const SettingsProvider = ({ children }) => {
             else if (t === 'midnight') metaThemeColor?.setAttribute('content', '#000000');
             else if (t === 'sepia') metaThemeColor?.setAttribute('content', '#f8f1e3');
             else if (t === 'nord') metaThemeColor?.setAttribute('content', '#2e3440');
+            else if (t === 'twilight') metaThemeColor?.setAttribute('content', '#5e626a');
             else if (root.classList.contains('dark')) metaThemeColor?.setAttribute('content', '#111827');
             else metaThemeColor?.setAttribute('content', '#f9fafb');
         };

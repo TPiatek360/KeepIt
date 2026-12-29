@@ -332,9 +332,10 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
                              </div>
                              <div>
                                 <h4 className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">Theme</h4>
-                                <div className="grid grid-cols-3 gap-3">
+                                <div className="grid grid-cols-3 sm:grid-cols-4 gap-3">
                                     {[
                                         { id: 'light', icon: Icons.Sun, label: 'Light' }, 
+                                        { id: 'twilight', icon: Icons.Sunset, label: 'Twilight' },
                                         { id: 'dark', icon: Icons.Moon, label: 'Dark' }, 
                                         { id: 'system', icon: Icons.Monitor, label: 'System' },
                                         { id: 'sepia', icon: Icons.Book, label: 'Sepia' },

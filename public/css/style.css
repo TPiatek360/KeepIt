@@ -481,6 +481,37 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 [data-theme='nord'] .text-blue-500 { color: #88c0d0 !important; }
 
 
+/* Twilight Theme: halfway between Light and Dark. A medium-gray page with darker gray cards and light text.
+   It is a dark theme with lighter grays, so it only swaps the shades (see tailwind.config in index.html). */
+[data-theme='twilight'] {
+    --gray-300: 232 234 237;
+    --gray-400: 224 227 231;
+    --gray-500: 224 227 231;
+    --gray-600: 118 123 133;
+    --gray-700: 90 94 103;
+    --gray-750: 88 92 101;
+    --gray-800: 74 78 86;
+    --gray-850: 80 84 92;
+    --gray-900: 94 98 106;
+    --slate-400: 224 230 238;
+    --scrollbar-thumb: #8a8f99;
+    --scrollbar-thumb-hover: #b4b9c2;
+}
+/* The graph is always dark */
+[data-theme='twilight'] [data-view='graph'].k-main { --gray-300: initial; --gray-400: initial; --gray-500: initial; --gray-600: initial; --gray-700: initial; --gray-750: initial; --gray-800: initial; --gray-850: initial; --gray-900: initial; --slate-400: initial; }
+[data-theme='twilight'][data-look='classic'] [data-note]:not([data-note='default'], [data-note='gray']) .k-note-bg { background-color: color-mix(in srgb, var(--hue) 26%, #42464d); }
+[data-theme='twilight'][data-look='classic'] :is(.prose, .editor-container, .list-item-editor) a { color: #e0e6ee !important; }
+[data-theme='twilight'][data-look='classic'] .task-checkbox { border-color: #a9aeb8; }
+[data-theme='twilight'][data-look='classic'] .task-line[data-checked="true"] .task-checkbox { background-color: #a9aeb8; border-color: #a9aeb8; }
+[data-theme='twilight'][data-look='classic'] .task-line[data-checked="true"] .task-checkbox::after { border-color: #33363c; }
+[data-theme='twilight'][data-look='classic'] .task-line[data-checked="true"] .task-content, [data-theme='twilight'][data-look='classic'] .completed-separator { color: #d2d5da !important; }
+[data-theme='twilight'] .k-card .opacity-70 { opacity: 1; }
+[data-theme='twilight'] .note-preview-content .opacity-50 { opacity: 0.85; }
+[data-theme='twilight'] .dark\:bg-gray-600 { color: #ffffff; }
+[data-theme='twilight'][data-look='classic'] .k-card-face > .absolute button { color: #e8eaed; }
+[data-theme='twilight'] .task-ghost { background: #4a4e56; border-color: #767b85; }
+[data-theme='twilight'] :is(.drag-over, .sidebar-drag-over) { background-color: #3d4149 !important; color: #e8eaed !important; }
+
 /* Swipe Action Styles */
 .note-card-container {
     position: relative;
