@@ -82,7 +82,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
         if (toggleEl) {
             e.stopPropagation(); e.preventDefault();
             const li = toggleEl.closest('li');
-            if (li && onToggleSection) onToggleSection(note.id, li.getAttribute('data-line-index'));
+            if (li && onToggleSection) onToggleSection(note.id, li.getAttribute('data-fold-key'));
             return;
         }
         if (e.target.classList.contains('task-checkbox')) {
@@ -97,10 +97,8 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
             if (li && onDeleteCheckItem) onDeleteCheckItem(note.id, parseInt(li.getAttribute('data-line-index')));
             return;
         }
-        if (e.target.tagName === 'A') {
-            const href = e.target.getAttribute('href');
-            if (href?.startsWith('internal://')) { e.preventDefault(); e.stopPropagation(); onInternalLinkClick(href.replace('internal://', '')); }
-        }
+        const linkedId = window.noteLinkId(e.target.closest('a')?.getAttribute('href'));
+        if (linkedId) { e.preventDefault(); e.stopPropagation(); onInternalLinkClick(linkedId); }
     };
     
     const isTrashed = note.isTrashed;
@@ -225,7 +223,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     if (prev.globalPreviewLineLimit !== next.globalPreviewLineLimit) return false;
     if (prev.checklistPadding !== next.checklistPadding) return false;
     if (prev.bulletPadding !== next.bulletPadding) return false;
-    if (prev.collapsedLines.size !== next.collapsedLines.size) return false;
+    if ([...prev.collapsedLines].join() !== [...next.collapsedLines].join()) return false;
     
     // Note content changes
     if (prev.note.id !== next.note.id) return false;

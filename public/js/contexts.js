@@ -47,19 +47,25 @@ const UIProvider = ({ children }) => {
         return {};
     });
 
-    const toggleSectionCollapse = (noteId, lineIndex) => {
+    // Folded items per note, by the keys that parseMarkdown and refreshFolds give them (utils.js)
+    const setFoldedItems = (noteId, change) => {
         setCollapsedSections(prev => {
-            const next = { ...prev };
-            const set = new Set(next[noteId] || []);
-            if (set.has(lineIndex)) set.delete(lineIndex);
-            else set.add(lineIndex);
-            next[noteId] = set;
+            const next = { ...prev, [noteId]: change(prev[noteId] || new Set()) };
+            if (next[noteId].size === 0) delete next[noteId];
             const serializable = {};
             Object.keys(next).forEach(id => serializable[id] = Array.from(next[id]));
             localStorage.setItem('collapsedSections', JSON.stringify(serializable));
             return next;
         });
     };
+    const toggleSectionCollapse = (noteId, key) => setFoldedItems(noteId, folded => {
+        const next = new Set(folded);
+        if (!next.delete(key)) next.add(key);
+        return next;
+    });
+
+    // The way back through followed links ends when the editor closes
+    React.useEffect(() => { if (!isEditorOpen) setNoteHistory([]); }, [isEditorOpen]);
     
     React.useEffect(() => {
         const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 300);
@@ -93,7 +99,7 @@ const UIProvider = ({ children }) => {
                 ? currentNote 
                 : freshTarget;
 
-            if (currentNote && currentNote.id !== latestNote.id) {
+            if (isEditorOpen && currentNote?.id && currentNote.id !== latestNote.id) {
                 setNoteHistory(prev => [...prev, currentNote.id]);
             }
             
@@ -161,7 +167,7 @@ const UIProvider = ({ children }) => {
             tagSearchQuery, setTagSearchQuery,
             selectedTags, setSelectedTags, isSidebarOpen, setIsSidebarOpen, toast, setToast,
             isSessionUnlocked, setIsSessionUnlocked, isSelectMode, setIsSelectMode, selectedNoteIds, setSelectedNoteIds,
-            collapsedSections, toggleSectionCollapse,
+            collapsedSections, toggleSectionCollapse, setFoldedItems,
             isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory, setNoteHistory,
             isSettingsOpen, setIsSettingsOpen, isShareModalOpen, setIsShareModalOpen,
             isPinModalOpen, setIsPinModalOpen, pinModalMode, setPinModalMode,

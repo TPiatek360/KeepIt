@@ -49,9 +49,10 @@ const SidebarItem = ({ tag, parentTag, relationshipType, isPinned, isSelected, i
                     {hasChildren ? (
                         <button 
                             onClick={(e) => { e.stopPropagation(); onToggleCollapse(tag); }}
-                            className="p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors rounded-sm"
+                            aria-expanded={!isCollapsed} aria-label={isCollapsed ? 'Show sub-tags' : 'Hide sub-tags'}
+                            className="k-tag-fold p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors rounded-sm"
                         >
-                            {isCollapsed ? <Icons.ChevronUp size={14} /> : <Icons.ChevronDown size={14} />}
+                            {isCollapsed ? <Icons.ChevronRight size={14} /> : <Icons.ChevronDown size={14} />}
                         </button>
                     ) : (
                         <div className="w-5"></div> /* Spacer for alignment */

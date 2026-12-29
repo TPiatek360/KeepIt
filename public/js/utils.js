@@ -175,7 +175,85 @@ window.processInlineFormatting = (text) => {
     return text;
 };
 
-window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false, maxItems = 999, showMoreDecoration = false, showCompletedCount = false) => {
+// --- Links between notes ---
+// The id in internal://abcd or ::abcd, or null for any other link
+window.noteLinkId = (href) => /^(?:internal:\/\/|::)(.+)$/i.exec(href || '')?.[1] || null;
+
+// Links can be typed in capitals, so find the note they mean and use its own id
+window.resolveNoteId = (id, notes) =>
+    (notes.find(n => n.id === id) || notes.find(n => n.shortId?.toLowerCase() === id.toLowerCase()))?.id || id;
+
+// --- Folding sub-items ---
+// A folded item is remembered by its text, not its line number: line numbers shift as a note is
+// edited, which would fold the wrong item. Items with the same text are told apart by a counter.
+const createFoldKeys = () => {
+    const seen = {};
+    return (text, isChecked) => {
+        const key = `${isChecked ? 'x' : '-'}${text.replace(/\u200B/g, '').replace(/\s+/g, ' ').trim()}`;
+        seen[key] = (seen[key] || 0) + 1;
+        return seen[key] > 1 ? `${key}#${seen[key]}` : key;
+    };
+};
+const escapeKey = (key) => key.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const htmlToText = (html) => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+
+// The number is drawn with CSS, so it can never become part of the note's text
+const foldToggleHtml = (isFolded, count) => {
+    const label = `${isFolded ? 'Show' : 'Hide'} ${count} sub-item${count > 1 ? 's' : ''}`;
+    return `<span class="list-toggle ${isFolded ? 'is-collapsed' : ''}" contenteditable="false" role="button" aria-expanded="${!isFolded}" aria-label="${label}" title="${label}" data-count="${count}"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></span>`;
+};
+const countSubItems = (levels, i) => {
+    let end = i + 1;
+    while (end < levels.length && levels[end] > levels[i]) end++;
+    return end - i - 1;
+};
+
+const listItemsOf = (list) => [...list.children].filter(el => el.tagName === 'LI' && !el.classList.contains('task-line-phantom'));
+const indentOf = (li) => parseInt(li.getAttribute('data-indent') || '0');
+const isFolded = (li) => !!li.querySelector(':scope > .list-toggle.is-collapsed');
+
+// The items hidden under a folded item. They travel with it when it moves.
+window.foldedSubItems = (li) => {
+    if (!isFolded(li)) return [];
+    const items = listItemsOf(li.parentNode), i = items.indexOf(li);
+    return items.slice(i + 1, i + 1 + countSubItems(items.map(indentOf), i));
+};
+
+// Brings the arrows in the editor up to date with its lists, and returns the folded items' keys.
+// If editing put a visible item under a folded one, that one opens: text never vanishes mid-edit.
+window.refreshFolds = (root) => {
+    const folded = new Set(), foldKey = createFoldKeys();
+    root.querySelectorAll('.task-list, .bullet-list').forEach(list => {
+        const items = listItemsOf(list), levels = items.map(indentOf);
+        let hiddenUntil = 0;
+        items.forEach((li, i) => {
+            const content = li.querySelector('.task-content, .bullet-content');
+            const key = foldKey(content?.textContent || '', li.getAttribute('data-checked') === 'true');
+            const count = countSubItems(levels, i);
+            const toggle = li.querySelector(':scope > .list-toggle');
+            const fold = isFolded(li) && count > 0 && items.slice(i + 1, i + 1 + count).every(sub => sub.classList.contains('is-hidden'));
+            if (count === 0) toggle?.remove();
+            else if (!toggle || toggle.getAttribute('aria-expanded') !== String(!fold) || toggle.dataset.count !== String(count)) {
+                toggle?.remove();
+                content?.insertAdjacentHTML('afterend', foldToggleHtml(fold, count));
+            }
+            li.classList.toggle('is-hidden', i < hiddenUntil);
+            if (fold) { hiddenUntil = Math.max(hiddenUntil, i + 1 + count); folded.add(key); }
+        });
+    });
+    return folded;
+};
+
+window.toggleFold = (li) => {
+    const open = isFolded(li);
+    const items = listItemsOf(li.parentNode), i = items.indexOf(li);
+    li.querySelector(':scope > .list-toggle').classList.toggle('is-collapsed', !open);
+    // Opening shows the direct sub-items; refreshFolds then hides what is under folded ones again
+    items.slice(i + 1, i + 1 + countSubItems(items.map(indentOf), i)).forEach(sub => sub.classList.add('is-hidden'));
+};
+
+// Set maxItems only for previews: the editor saves what it shows, so it must show every line
+window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false, maxItems = Infinity, showMoreDecoration = false, showCompletedCount = false) => {
     if (!text) return '<div><br></div>';
     
     let html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -188,6 +266,8 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
     let taskBuffer = [];
     let groupCounter = 0;
     let totalItemsRendered = 0;
+    let foldedAway = 0; // Items a preview leaves out because they are folded
+    const foldKey = createFoldKeys();
     let totalCompletedCount = 0;
 
     const gripIcon = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>`;
@@ -238,9 +318,10 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         const renderItem = (item, idx, arr, isPhantom = false) => {
             if (totalItemsRendered >= maxItems) return '';
             
-            const nextItem = arr[idx + 1];
-            const hasChildren = nextItem && nextItem.level > item.level;
-            const isCollapsed = collapsedLines.has(String(item.originalIndex));
+            const finalContent = window.processInlineFormatting(item.content) || '<br>';
+            const subCount = isPhantom ? 0 : countSubItems(arr.map(t => t.level), idx);
+            const key = isPhantom ? null : foldKey(htmlToText(finalContent), item.isChecked);
+            const isCollapsed = subCount > 0 && collapsedLines.has(key);
             
             while (collapseStack.length > 0 && collapseStack[collapseStack.length - 1].level >= item.level) {
                 collapseStack.pop();
@@ -252,11 +333,9 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
                 collapseStack.push({ level: item.level, isCollapsed: true });
             }
 
-            const toggleClass = isCollapsed ? 'is-collapsed' : '';
+            if (isHidden && hideCompleted) { foldedAway++; return ''; }
             const hiddenClass = isHidden ? 'is-hidden' : '';
-
-            const toggleCarat = (hasChildren && !isPhantom) ? `<span class="list-toggle ${toggleClass}" contenteditable="false" title="Toggle Children"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></span>` : '';
-            const finalContent = window.processInlineFormatting(item.content) || '<br>';
+            const toggle = subCount > 0 ? foldToggleHtml(isCollapsed, subCount) : '';
             const deleteBtn = (hideCompleted || isPhantom) ? '' : `<span class="task-delete" contenteditable="false" title="Delete Item">×</span>`;
             const handle = (hideCompleted || isPhantom) ? '' : `<span class="task-handle" contenteditable="false" title="Drag to reorder" style="flex-shrink: 0; margin-right: 4px;">${gripIcon}</span>`;
             const indentSize = (hideCompleted || isPhantom) ? 16 : 24;
@@ -265,7 +344,7 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
             const phantomClass = isPhantom ? "task-line-phantom opacity-40 pointer-events-none select-none" : "";
 
             totalItemsRendered++;
-            return `<li class="task-line ${hiddenClass} ${phantomClass}" data-checked="${isCheckedStr}" data-indent="${item.level}" data-group-id="${groupId}" data-line-index="${item.originalIndex}"${item.isPlaceholder ? ' data-placeholder="true"' : ''} style="margin-left: ${item.level * indentSize}px; list-style: none; display: flex; align-items: flex-start;">${handle}<span class="task-checkbox" contenteditable="false" style="flex-shrink: 0; ${isPhantom ? 'opacity: 0.6; pointer-events: none;' : ''}"></span><span class="task-content" ${isPhantom ? 'contenteditable="false"' : ''} style="flex: 1; min-width: 0; outline: none; ${isPhantom ? 'text-decoration: none;' : ''}">${finalContent}</span>${toggleCarat}${deleteBtn}</li>`;
+            return `<li class="task-line ${hiddenClass} ${phantomClass}" data-checked="${isCheckedStr}" data-indent="${item.level}" data-group-id="${groupId}" data-line-index="${item.originalIndex}"${subCount > 0 ? ` data-fold-key="${escapeKey(key)}"` : ''}${item.isPlaceholder ? ' data-placeholder="true"' : ''} style="margin-left: ${item.level * indentSize}px; list-style: none; display: flex; align-items: flex-start;">${handle}<span class="task-checkbox" contenteditable="false" style="flex-shrink: 0; ${isPhantom ? 'opacity: 0.6; pointer-events: none;' : ''}"></span><span class="task-content" ${isPhantom ? 'contenteditable="false"' : ''} style="flex: 1; min-width: 0; outline: none; ${isPhantom ? 'text-decoration: none;' : ''}">${finalContent}</span>${toggle}${deleteBtn}</li>`;
         };
 
         // Active items are those that are NOT checked
@@ -320,12 +399,14 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         
         const collapseStack = [];
 
+        const levels = bulletBuffer.map(b => b.level);
         bulletBuffer.forEach((item, idx) => {
             if (totalItemsRendered >= maxItems) return;
 
-            const nextItem = bulletBuffer[idx + 1];
-            const hasChildren = nextItem && nextItem.level > item.level;
-            const isCollapsed = collapsedLines.has(String(item.originalIndex));
+            const content = window.processInlineFormatting(item.content);
+            const subCount = countSubItems(levels, idx);
+            const key = foldKey(htmlToText(content));
+            const isCollapsed = subCount > 0 && collapsedLines.has(key);
 
             while (collapseStack.length > 0 && collapseStack[collapseStack.length - 1].level >= item.level) {
                 collapseStack.pop();
@@ -337,15 +418,14 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
                 collapseStack.push({ level: item.level, isCollapsed: true });
             }
 
-            const toggleClass = isCollapsed ? 'is-collapsed' : '';
+            if (isHidden && hideCompleted) { foldedAway++; return; }
             const hiddenClass = isHidden ? 'is-hidden' : '';
-
-            const toggleCarat = hasChildren ? `<span class="list-toggle ${toggleClass}" contenteditable="false" title="Toggle Children"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg></span>` : '';
+            const toggle = subCount > 0 ? foldToggleHtml(isCollapsed, subCount) : '';
             const deleteBtn = hideCompleted ? '' : `<span class="task-delete" contenteditable="false" title="Delete Item">×</span>`;
             const handle = hideCompleted ? '' : `<span class="task-handle" contenteditable="false" title="Drag to reorder" style="flex-shrink: 0; margin-right: 4px;">${gripIcon}</span>`;
             const indentSize = hideCompleted ? 16 : 24;
             totalItemsRendered++;
-            output += `<li class="bullet-line ${hiddenClass}" data-indent="${item.level}" data-line-index="${item.originalIndex}" style="margin-left: ${item.level * indentSize}px; display: flex; align-items: flex-start;">${handle}<span class="bullet-content" style="flex: 1; min-width: 0;">${window.processInlineFormatting(item.content)}</span>${toggleCarat}${deleteBtn}</li>`;
+            output += `<li class="bullet-line ${hiddenClass}" data-indent="${item.level}" data-line-index="${item.originalIndex}"${subCount > 0 ? ` data-fold-key="${escapeKey(key)}"` : ''} style="margin-left: ${item.level * indentSize}px; display: flex; align-items: flex-start;">${handle}<span class="bullet-content" style="flex: 1; min-width: 0;">${content}</span>${toggle}${deleteBtn}</li>`;
         });
         bulletBuffer.length = 0;
     };
@@ -442,42 +522,11 @@ window.parseMarkdown = (text, collapsedLines = new Set(), hideCompleted = false,
         output += `<div class="text-[10px] text-gray-400 mt-2 font-medium opacity-70">${totalCompletedCount} Completed Item${totalCompletedCount > 1 ? 's' : ''}</div>`;
     }
 
-    if (showMoreDecoration && (totalItemsRendered >= maxItems || lines.length > totalItemsRendered)) {
+    if (showMoreDecoration && (totalItemsRendered >= maxItems || lines.length > totalItemsRendered + foldedAway)) {
         output += '<div class="text-gray-400 text-xs mt-1 italic opacity-50" contenteditable="false">... (Click to see more)</div>';
     }
 
     return output;
-};
-
-window.toggleListCollapse = (toggleEl) => {
-    const li = toggleEl.closest('li');
-    if (!li) return;
-
-    const isCollapsed = toggleEl.classList.toggle('is-collapsed');
-    const indent = parseInt(li.getAttribute('data-indent') || '0');
-    
-    // Find all following LIs that are descendants (deeper indent)
-    let next = li.nextElementSibling;
-    while (next && next.tagName === 'LI') {
-        const nextIndent = parseInt(next.getAttribute('data-indent') || '0');
-        if (nextIndent <= indent) break; // Reached sibling or parent-level item
-
-        // Only hide if direct parent is collapsed, or show if all ancestors are expanded
-        // For simplicity in DOM manipulation, we toggle a hidden class
-        if (isCollapsed) {
-            next.classList.add('is-hidden');
-        } else {
-            // Only reveal if its direct parent is not collapsed
-            // This needs to be recursive or handled by CSS hierarchy.
-            // Simplified: if we are expanding, we reveal EVERYTHING below until the next sibling,
-            // but the CSS 'is-hidden' logic should ideally be robust.
-            next.classList.remove('is-hidden');
-            // If the sub-item itself was collapsed, we stop revealing its children? 
-            // Actually, parseMarkdown handles the initial 'is-hidden' correctly.
-            // For a live toggle, it's easier to just re-trigger a re-render if it's React-managed.
-        }
-        next = next.nextElementSibling;
-    }
 };
 
 // --- Things shared from other apps (Android share menu) ---
