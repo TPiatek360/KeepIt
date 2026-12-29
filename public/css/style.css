@@ -495,3 +495,13 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 
 .swipe-action-left { background-color: #10b981; justify-content: flex-end; } /* Archive (Green) */
 .swipe-action-right { background-color: #ef4444; justify-content: flex-start; } /* Delete (Red) */
+/* Two columns of notes on a phone: tighter cards, so the text keeps its room */
+@media (max-width: 767px) {
+    .k-cols:has(> .k-col + .k-col), .k-cols > .k-col:not(:only-child) { gap: 0.5rem; }
+    .k-col:not(:only-child) .k-card-body { padding: 0.75rem; }
+    .k-col:not(:only-child) .k-card-foot { padding: 0 0.75rem 0.625rem; }
+    .k-col:not(:only-child) .k-card-title { font-size: 1rem; line-height: 1.375rem; padding-right: 1.5rem; }
+    .k-col:not(:only-child) .note-preview-content { font-size: 0.875rem; overflow-wrap: anywhere; }
+    .k-col:not(:only-child) .k-card-bar > span { display: none; }
+    .k-col:not(:only-child) .k-card-bar > div { flex: 1; justify-content: space-between; }
+}

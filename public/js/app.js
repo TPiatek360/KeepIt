@@ -10,9 +10,11 @@ const SORT_OPTIONS = [
     { value: 'title_desc', label: 'Title (Z-A)' },
 ];
 
-const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) => {
-    if (notesList.length === 0) return null;
-    
+const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections, isSearching }) => {
+    const [isHidden, setIsHidden] = React.useState(() => localStorage.getItem('pinnedCollapsed') === 'true');
+    const toggleHidden = () => { localStorage.setItem('pinnedCollapsed', !isHidden); setIsHidden(!isHidden); };
+    const showNotes = isSearching || !isHidden; // A search must never hide a match
+
     const columns = React.useMemo(() => {
         const cols = Array.from({ length: colCount }, () => []);
         const colHeights = Array.from({ length: colCount }, () => 0);
@@ -37,18 +39,29 @@ const PinnedSection = ({ notesList, colCount, cardProps, collapsedSections }) =>
         return cols;
     }, [notesList, colCount]);
 
+    if (notesList.length === 0) return null;
+
     return (
         <div className="mb-8">
-            <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1 flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</h3>
-            <div className="k-cols flex gap-4 items-start flex-wrap">
+            <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3 pl-1">
+                {isSearching ? (
+                    <span className="flex items-center gap-2"><Icons.PinFilled size={12} /> Pinned</span>
+                ) : (
+                    <button onClick={toggleHidden} aria-expanded={showNotes} title={showNotes ? 'Hide pinned notes' : 'Show pinned notes'} className="w-full py-3.5 -my-3.5 flex items-center gap-2 font-bold uppercase tracking-widest text-left hover:text-slate-700 dark:hover:text-slate-200 transition-colors">
+                        <Icons.PinFilled size={12} /> Pinned{!showNotes && ` (${notesList.length})`}
+                        <Icons.ChevronDown size={14} className={`transition-transform duration-200 ${showNotes ? '' : '-rotate-90'}`} />
+                    </button>
+                )}
+            </h3>
+            {showNotes && <div className="k-cols flex gap-4 items-start flex-wrap">
                 {columns.map((colNotes, colIdx) => (
-                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
+                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-0 md:min-w-[250px]">
                         {colNotes.map(n => (
                             <VirtualNoteCard key={n.id} note={n} {...cardProps} isActive={cardProps.activeId === n.id} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
                         ))}
                     </div>
                 ))}
-            </div>
+            </div>}
         </div>
     );
 };
@@ -85,7 +98,7 @@ const OthersSection = ({ notesList, showHeader, colCount, cardProps, collapsedSe
             {showHeader && <h3 className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest mb-3 pl-1">Others</h3>}
             <div className="k-cols flex gap-4 items-start flex-wrap">
                 {columns.map((colNotes, colIdx) => (
-                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
+                    <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-0 md:min-w-[250px]">
                         {colNotes.map(n => (
                             <VirtualNoteCard key={n.id} note={n} {...cardProps} isActive={cardProps.activeId === n.id} isLocked={cardProps.isLocked(n)} isArchived={n.isArchived} collapsedLines={collapsedSections[n.id] || new Set()} />
                         ))}
@@ -133,9 +146,9 @@ const TagArchivedSection = ({ archivedNotes, colCount, cardProps, collapsedSecti
                 <span>Archived Notes ({archivedNotes.length})</span>
             </button>
             {showArchivedForTag && (
-                <div className="flex gap-4 items-start flex-wrap animate-fade-in">
+                <div className="k-cols flex gap-4 items-start flex-wrap animate-fade-in">
                     {columns.map((colNotes, colIdx) => (
-                        <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
+                        <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-0 md:min-w-[250px]">
                             {colNotes.map(n => (
                                 <VirtualNoteCard 
                                     key={n.id} 
@@ -185,7 +198,7 @@ const TagGroupedView = ({ notes, colCount, cardProps, collapsedSections }) => {
                     </h3>
                     <div className="k-cols flex gap-4 items-start flex-wrap">
                         {Array.from({ length: colCount }).map((_, colIdx) => (
-                            <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-[250px]">
+                            <div key={colIdx} className="k-col flex-1 flex flex-col gap-4 min-w-0 md:min-w-[250px]">
                                 {notesList.filter((_, i) => i % colCount === colIdx).map(n => (
                                     <VirtualNoteCard 
                                         key={`${tag}-${n.id}`} 
@@ -425,8 +438,44 @@ const Sidebar = () => {
         });
     };
 
+    // On phones the open sidebar follows a finger moving left and closes once it has gone far enough
+    const sidebarRef = React.useRef(null);
+    const swipeRef = React.useRef(null); // { x, y, sideways, offset } while a finger is down
+    const endSwipe = () => {
+        swipeRef.current = null;
+        if (sidebarRef.current) sidebarRef.current.style.transform = sidebarRef.current.style.transition = '';
+    };
+    const swipeToClose = {
+        onTouchStart: (e) => {
+            if (e.touches.length > 1 || window.innerWidth >= 768) return endSwipe();
+            swipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, sideways: null, offset: 0 };
+        },
+        onTouchMove: (e) => {
+            const swipe = swipeRef.current;
+            if (!swipe) return;
+            const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+            if (swipe.sideways === null) {
+                if (Math.max(Math.abs(dx), Math.abs(dy)) < 10) return;
+                swipe.sideways = Math.abs(dx) > Math.abs(dy) * 1.5;
+            }
+            if (!swipe.sideways) return;
+            swipe.offset = Math.min(0, dx);
+            sidebarRef.current.style.transition = 'none';
+            sidebarRef.current.style.transform = `translateX(${swipe.offset}px)`;
+        },
+        onTouchEnd: () => {
+            const offset = swipeRef.current?.offset || 0;
+            endSwipe();
+            if (offset < -60) setIsSidebarOpen(false);
+        },
+        onTouchCancel: endSwipe
+    };
+
     return (
-        <div className={`k-sidebar ${isSidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full opacity-0'} fixed md:static inset-y-0 left-0 z-50 bg-white dark:bg-gray-850 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out flex flex-col overflow-hidden`}>
+        <>
+        {/* Covers the notes beside the open sidebar on phones, so a closing swipe that starts there cannot archive a note */}
+        {isSidebarOpen && <button aria-label="Close sidebar" onClick={() => setIsSidebarOpen(false)} {...swipeToClose} className="md:hidden fixed inset-0 z-[45] bg-black/40 cursor-default touch-pan-y animate-fade-in" />}
+        <div ref={sidebarRef} {...swipeToClose} className={`k-sidebar touch-pan-y ${isSidebarOpen ? 'w-64 translate-x-0' : 'w-0 -translate-x-full opacity-0'} fixed md:static inset-y-0 left-0 z-50 bg-white dark:bg-gray-850 border-r border-gray-200 dark:border-gray-700 transition-all duration-300 ease-in-out flex flex-col overflow-hidden`}>
             <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between"><div className="flex items-center gap-2 font-bold text-lg tracking-tight dark:text-white"><div className="w-6 h-6 bg-yellow-400 rounded flex items-center justify-center"><span className="text-yellow-900 text-xs">K</span></div>KeepIt</div><button onClick={() => setIsSidebarOpen(false)} className="md:hidden p-1 text-gray-400"><Icons.X size={20}/></button></div>
             <div className="flex-1 overflow-y-auto p-3 custom-scrollbar">
                 <div className="space-y-1 mb-6">
@@ -625,6 +674,7 @@ const Sidebar = () => {
                 {showUserMenu && <div className="absolute bottom-full left-4 right-4 mb-2 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 py-2 z-50 animate-fade-in"><button onClick={handleLogoutWithMenu} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-2 font-medium"><Icons.LogOut size={16} /> Sign Out</button></div>}
             </div>
         </div>
+        </>
     );
 };
 
@@ -695,7 +745,7 @@ const MainContent = () => {
     else colCount = mobileLayout === 'grid-2' ? 2 : 1;
 
     // Further cap by user preference if they set it lower than responsive default
-    colCount = look === 'split' ? 1 : Math.min(colCount, maxColumns);
+    if (look === 'split') colCount = 1;
 
     const filteredNotes = React.useMemo(() => {
         const parseSearch = (q) => {
@@ -929,7 +979,7 @@ const MainContent = () => {
                         </div>
                     ) : (
                         <div className="pb-20">
-                            <PinnedSection notesList={pinnedNotes} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
+                            <PinnedSection isSearching={!!debouncedSearchQuery} notesList={pinnedNotes} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                             <OthersSection notesList={otherNotes} showHeader={pinnedNotes.length > 0} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} />
                             <TagArchivedSection archivedNotes={archivedNotesForTag} colCount={colCount} cardProps={cardProps} collapsedSections={collapsedSections} showArchivedForTag={showArchivedForTag} setShowArchivedForTag={setShowArchivedForTag} />
                         </div>
