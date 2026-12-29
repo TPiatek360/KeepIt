@@ -1167,7 +1167,7 @@ curl -X POST -H "X-API-Key: YOUR_KEY" \\
     )
 };
 
-const ShareModal = ({ isOpen, onClose, note, onShare }) => {
+const ShareModal = ({ isOpen, onClose, note, onShare, onUnshare }) => {
     const [email, setEmail] = React.useState('');
     const [error, setError] = React.useState('');
 
@@ -1193,14 +1193,14 @@ const ShareModal = ({ isOpen, onClose, note, onShare }) => {
              <div className="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-modal-entry">
                  <div className="px-6 py-4 border-b border-gray-100 dark:border-gray-700 relative z-10">
                      <h3 className="text-lg font-bold text-gray-900 dark:text-white">Share Note</h3>
-                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Allow another user to see this note in their app.</p>
+                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">They can read and edit this note. Only you can delete it or share it with others.</p>
                  </div>
                  <div className="p-6 space-y-4 relative z-10">
                      <form onSubmit={handleSubmit} className="space-y-3">
                         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">User Email</label>
                         <div className="flex flex-col gap-2">
                             <div className="flex gap-2">
-                                <input type="email" required placeholder="friend@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); }} className={`flex-1 px-3 py-2 border rounded-lg dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-slate-500 outline-none ${error ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'}`} />
+                                <input type="email" required placeholder="friend@example.com" value={email} onChange={(e) => { setEmail(e.target.value); setError(''); }} className={`flex-1 min-w-0 px-3 py-2 border rounded-lg dark:bg-gray-700 dark:text-white focus:ring-2 focus:ring-slate-500 outline-none ${error ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'}`} />
                                 <button type="submit" className="bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white px-4 py-2 rounded-lg font-medium transition-colors">Share</button>
                             </div>
                             {error && <span className="text-xs text-red-500">{error}</span>}
@@ -1211,7 +1211,7 @@ const ShareModal = ({ isOpen, onClose, note, onShare }) => {
                              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Shared with</p>
                              <div className="flex flex-wrap gap-2">
                                 {note.sharedWith.map(email => (
-                                    <span key={email} className="inline-flex items-center px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 text-xs text-gray-600 dark:text-gray-300">{email}</span>
+                                    <span key={email} className="inline-flex items-center px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 text-xs text-gray-600 dark:text-gray-300">{email}<button type="button" onClick={() => onUnshare(note.id, email)} aria-label={`Stop sharing with ${email}`} title="Stop sharing" className="ml-1 p-1 text-gray-400 hover:text-red-500"><Icons.X size={12} /></button></span>
                                 ))}
                              </div>
                          </div>
@@ -1222,7 +1222,7 @@ const ShareModal = ({ isOpen, onClose, note, onShare }) => {
     );
 };
 
-const PinModal = ({ isOpen, onClose, mode, onConfirm }) => {
+const PinModal = ({ isOpen, onClose, mode, onConfirm, onForgot }) => {
     const [pin, setPin] = React.useState('');
     const inputRef = React.useRef(null);
 
@@ -1231,13 +1231,14 @@ const PinModal = ({ isOpen, onClose, mode, onConfirm }) => {
             setPin('');
             setTimeout(() => inputRef.current?.focus(), 100);
         }
-    }, [isOpen]);
+    }, [isOpen, mode]);
 
     if (!isOpen) return null;
 
     const handleSubmit = (e) => {
         e.preventDefault();
         onConfirm(pin);
+        setPin('');
     };
 
     return (
@@ -1249,8 +1250,9 @@ const PinModal = ({ isOpen, onClose, mode, onConfirm }) => {
                     <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">{mode === 'create' ? 'Set Privacy PIN' : 'Enter PIN'}</h3>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mb-6">{mode === 'create' ? 'Create a 4-digit PIN to secure your locked tags.' : 'Access your locked notes.'}</p>
                     <form onSubmit={handleSubmit}>
-                        <input ref={inputRef} type="password" pattern="[0-9]*" inputMode="numeric" maxLength="4" className="w-32 text-center text-3xl tracking-widest font-bold border-b-2 border-gray-300 dark:border-gray-600 focus:border-slate-500 bg-transparent outline-none dark:text-white mb-6" value={pin} onChange={(e) => setPin(e.target.value)} />
+                        <input ref={inputRef} type="password" required aria-label="PIN" autoComplete="off" pattern={mode === 'create' ? '[0-9]{4}' : '[0-9]*'} title={mode === 'create' ? 'Four digits' : undefined} inputMode="numeric" maxLength="4" className="w-32 text-center text-3xl tracking-widest font-bold border-b-2 border-gray-300 dark:border-gray-600 focus:border-slate-500 bg-transparent outline-none dark:text-white mb-6" value={pin} onChange={(e) => setPin(e.target.value)} />
                         <button type="submit" className="w-full bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white py-2 rounded-lg font-medium transition-colors">{mode === 'create' ? 'Save PIN' : 'Unlock'}</button>
+                        {mode !== 'create' && <button type="button" onClick={onForgot} className="mt-4 text-xs text-gray-500 dark:text-gray-400 hover:underline">Forgot PIN?</button>}
                     </form>
                 </div>
             </div>

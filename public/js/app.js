@@ -306,7 +306,6 @@ const Sidebar = () => {
     const { 
         isSidebarOpen, setIsSidebarOpen, currentView, setCurrentView, 
         selectedTags, setSelectedTags, tagSearchQuery, setTagSearchQuery,
-        pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked,
         setPromptModal, setToast
     } = useUI();
     const { 
@@ -415,7 +414,7 @@ const Sidebar = () => {
                 <React.Fragment key={`${tag}-${parentId}`}>
                     <window.SidebarItem tag={tag} parentTag={parentId} relationshipType={c.type} isPinned={pinnedTags.includes(tag)} isSelected={selectedTags.includes(tag)} isLocked={lockedTags.includes(tag)} isExcluded={excludedTags.includes(tag)} depth={depth}
                         onClick={handleTagClick}
-                        onTogglePin={() => toggleTagPin(tag)} onToggleLock={() => toggleTagLock(tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked)} onToggleExclude={() => toggleTagExclude(tag)} onNoteDrop={handleNoteDrop} onMoveTag={handleMoveTag} onCreateChild={handleCreateChild}
+                        onTogglePin={() => toggleTagPin(tag)} onToggleLock={() => toggleTagLock(tag)} onToggleExclude={() => toggleTagExclude(tag)} onNoteDrop={handleNoteDrop} onMoveTag={handleMoveTag} onCreateChild={handleCreateChild}
                         onAddParent={handleAddParent}
                         hasChildren={hasChildren} isCollapsed={isCurrentlyCollapsed} onToggleCollapse={handleToggleCollapse}
                     />
@@ -489,7 +488,7 @@ const Sidebar = () => {
                                             isExcluded={true}
                                             onClick={handleTagClick}
                                             onTogglePin={() => toggleTagPin(tag)}
-                                            onToggleLock={() => toggleTagLock(tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked)}
+                                            onToggleLock={() => toggleTagLock(tag)}
                                             onToggleExclude={() => toggleTagExclude(tag)}
                                             onNoteDrop={handleNoteDrop}
                                             onMoveTag={handleMoveTag}
@@ -532,7 +531,7 @@ const Sidebar = () => {
                                                 isExcluded={excludedTags.includes(tag)}
                                                 onClick={handleTagClick}
                                                 onTogglePin={() => toggleTagPin(tag)}
-                                                onToggleLock={() => toggleTagLock(tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked)}
+                                                onToggleLock={() => toggleTagLock(tag)}
                                                 onToggleExclude={() => toggleTagExclude(tag)}
                                                 onNoteDrop={handleNoteDrop}
                                                 onMoveTag={handleMoveTag}
@@ -576,7 +575,7 @@ const Sidebar = () => {
                                                 isExcluded={excludedTags.includes(tag)}
                                                 onClick={handleTagClick}
                                                 onTogglePin={() => toggleTagPin(tag)}
-                                                onToggleLock={() => toggleTagLock(tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked)}
+                                                onToggleLock={() => toggleTagLock(tag)}
                                                 onToggleExclude={() => toggleTagExclude(tag)}
                                                 onNoteDrop={handleNoteDrop}
                                                 onMoveTag={handleMoveTag}
@@ -603,7 +602,7 @@ const Sidebar = () => {
                                 isExcluded={excludedTags.includes(tag)}
                                 onClick={handleTagClick}
                                 onTogglePin={() => toggleTagPin(tag)}
-                                onToggleLock={() => toggleTagLock(tag, userPin, pendingLockTag, setPendingLockTag, setPinModalMode, setIsPinModalOpen, setIsSessionUnlocked)}
+                                onToggleLock={() => toggleTagLock(tag)}
                                 onToggleExclude={() => toggleTagExclude(tag)}
                                 onNoteDrop={handleNoteDrop}
                                 onMoveTag={handleMoveTag}
@@ -636,7 +635,7 @@ const MainContent = () => {
         selectedNoteIds, setSelectedNoteIds, 
         collapsedSections, toggleSectionCollapse,
         isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory, setNoteHistory,
-        sortOrder, typeFilter, isCollapsed, unlockSession, isSessionUnlocked,
+        sortOrder, typeFilter, isCollapsed, unlockSession, requireUnlock,
         setConfirmModal, handleInternalLinkClick, setToast
     } = useUI();
     const {
@@ -646,7 +645,7 @@ const MainContent = () => {
         handleEmail, handleSMS, handleDocDownload, handleDriveSave
     } = useNotes();
     const { 
-        lockedTags, saturation, cardBrightness, borderBrightness, matchHeight, 
+        isNoteLocked, maskLockedNotes, saturation, cardBrightness, borderBrightness, matchHeight, 
         checklistPadding, bulletPadding, previewLineLimit, globalPreviewLineLimit, getAllDescendants, excludedTags, mobileLayout, linkOpenBehavior, setLinkOpenBehavior,
         maxColumns, setMaxColumns, look,
         knownTags, tagParents, tagLayout, savedViewport, snapshots, relationshipTypes,
@@ -786,12 +785,14 @@ const MainContent = () => {
         return res;
     }, [notes, debouncedSearchQuery, selectedTags, currentView, sortOrder, alarmingNoteIds, typeFilter, excludedTags, getAllDescendants, semanticScores, isSemanticSearchEnabled]);
 
+    const graphNotes = React.useMemo(() => maskLockedNotes(filteredNotes), [filteredNotes, maskLockedNotes]);
+
     const cardProps = {
         allNotes: notes, checklistPadding, bulletPadding, saturation, cardBrightness, borderBrightness, matchHeight, isCollapsed,
         activeId: look === 'split' && isEditorOpen ? currentNote?.id : null,
         onToggleSection: toggleSectionCollapse, previewLineLimit, globalPreviewLineLimit, onDismissAlarm: () => {}, onUnlockRequest: unlockSession,
         onEdit: (note) => { 
-            if(note.tags?.some(t => lockedTags.includes(t)) && !isSessionUnlocked) {
+            if (isNoteLocked(note)) {
                 unlockSession();
             } else { 
                 window.saveOpenNote?.();
@@ -830,10 +831,13 @@ const MainContent = () => {
         onReorder: () => {}, onShowLinks: (note) => { setLinkModalNote(note); setIsLinksModalOpen(true); }, 
         onInternalLinkClick: (tid) => {
             const target = notes.find(n => n.shortId === tid || n.id === tid);
-            if (target) handleViewNote(target.id);
-            handleInternalLinkClick(tid, notes);
+            const openTarget = () => {
+                if (target) handleViewNote(target.id);
+                handleInternalLinkClick(tid, notes);
+            };
+            if (isNoteLocked(target)) requireUnlock(openTarget); else openTarget();
         },
-        isLocked: (n) => n.tags?.some(t => lockedTags.includes(t)) && !isSessionUnlocked,
+        isLocked: isNoteLocked,
         setToast
     };
 
@@ -863,7 +867,7 @@ const MainContent = () => {
         <main data-view={currentView} className={`k-main flex-1 overflow-y-auto ${currentView === 'graph' ? '' : 'p-4 sm:p-6'} custom-scrollbar`}>
             {currentView === 'graph' ? (
                 <window.GraphView 
-                    notes={filteredNotes} 
+                    notes={graphNotes} 
                     tags={knownTags} 
                     tagParents={tagParents}
                     tagLayout={tagLayout}
@@ -879,33 +883,38 @@ const MainContent = () => {
                     onAddTag={addTagToNote}
                     onTagOperation={handleMoveTag}
                     onUpdateRelationship={handleUpdateRelationship}
-                    onEdit={(n) => { 
-                        // Check for fresher local version in localStorage pending buffer
-                        const pendingKey = `pending_save_${n.id}`;
-                        const localRaw = localStorage.getItem(pendingKey);
-                        let freshNote = n;
-                        if (localRaw) {
-                            try {
-                                const localData = JSON.parse(localRaw);
-                                if (localData && (!n.updatedAt || localData.localSavedAt / 1000 > (n.updatedAt.seconds || 0))) {
-                                    freshNote = { ...n, ...localData, updatedAt: { seconds: Math.floor(localData.localSavedAt / 1000) } };
-                                }
-                            } catch (e) {}
-                        }
+                    onEdit={(node) => {
+                        const n = notes.find(x => x.id === node.id);
+                        if (!n) return;
+                        const openNote = () => {
+                            // Check for fresher local version in localStorage pending buffer
+                            const pendingKey = `pending_save_${n.id}`;
+                            const localRaw = localStorage.getItem(pendingKey);
+                            let freshNote = n;
+                            if (localRaw) {
+                                try {
+                                    const localData = JSON.parse(localRaw);
+                                    if (localData && (!n.updatedAt || localData.localSavedAt / 1000 > (n.updatedAt.seconds || 0))) {
+                                        freshNote = { ...n, ...localData, updatedAt: { seconds: Math.floor(localData.localSavedAt / 1000) } };
+                                    }
+                                } catch (e) {}
+                            }
 
-                        const latestNote = (currentNote?.id === freshNote.id && (!freshNote.updatedAt || (currentNote.updatedAt?.seconds || 0) >= (freshNote.updatedAt?.seconds || 0)))
-                            ? currentNote 
-                            : freshNote;
+                            const latestNote = (currentNote?.id === freshNote.id && (!freshNote.updatedAt || (currentNote.updatedAt?.seconds || 0) >= (freshNote.updatedAt?.seconds || 0)))
+                                ? currentNote 
+                                : freshNote;
                         
-                        handleViewNote(n.id); 
-                        setNoteHistory([]); 
-                        setCurrentNote(latestNote); 
-                        setIsEditorOpen(true); 
+                            handleViewNote(n.id); 
+                            setNoteHistory([]); 
+                            setCurrentNote(latestNote); 
+                            setIsEditorOpen(true); 
+                        };
+                        if (isNoteLocked(n)) requireUnlock(openNote); else openNote();
                     }}
                     relationshipTypes={relationshipTypes}
                 />
             ) : currentView === 'stats' ? (
-                <window.StatsView notes={notes} allTags={knownTags} />
+                <window.StatsView notes={maskLockedNotes(notes)} allTags={knownTags} />
             ) : (
                 <div className="space-y-8">
                     {currentView === 'archive' && <div className="text-sm font-semibold text-gray-500 uppercase tracking-wide">Archive View</div>}
@@ -952,26 +961,27 @@ const ModalsContainer = () => {
         textWrap, setTextWrap, matchHeight, setMatchHeight, checklistPadding, setChecklistPadding, bulletPadding, setBulletPadding,
         linkOpenBehavior, setLinkOpenBehavior, maxColumns, setMaxColumns,
         maxRecentTags, setMaxRecentTags, maxFavoriteTags, setMaxFavoriteTags,
-        handlePinSubmit, userPin
+        handlePinSubmit, handleForgotPin, isNoteLocked, maskLockedNotes
     } = useSettings();
     const {
         toast, setToast, isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory,
         isSettingsOpen, setIsSettingsOpen, isShareModalOpen, setIsShareModalOpen,
-        isPinModalOpen, setIsPinModalOpen, pinModalMode, noteToShare, setNoteToShare,
+        isPinModalOpen, closePinModal, requireUnlock, pinModalMode, noteToShare, setNoteToShare,
         isLinksModalOpen, setIsLinksModalOpen, linkModalNote, handleBack, handleInternalLinkClick,
-        pendingLockTag, setPendingLockTag, setPinModalMode, setIsSessionUnlocked,
         confirmModal, setConfirmModal, promptModal, setPromptModal,
         collapsedSections, toggleSectionCollapse
     } = useUI();
     const {
         notes, handleSaveNote, handleDelete, toggleArchive, handleViewNote,
         handleEmail, handleSMS, handleDocDownload, handleDriveSave,
-        handleShare, handleImportNotes
+        handleShare, handleUnshare, handleImportNotes
     } = useNotes();
 
     // ✅ LATEST NOTES REF: Ensures callbacks always have the freshest data without closure staleness
     const notesRef = React.useRef(notes);
     React.useEffect(() => { notesRef.current = notes; }, [notes]);
+
+    const otherNotes = React.useMemo(() => maskLockedNotes(notes), [notes, maskLockedNotes]);
 
     const memoizedCollapsedLines = React.useMemo(() => {
         if (!currentNote || !currentNote.id) return new Set();
@@ -982,13 +992,18 @@ const ModalsContainer = () => {
         <>
             <NoteEditor isOpen={isEditorOpen} onClose={() => setIsEditorOpen(false)} initialNote={currentNote} liveNote={currentNote ? notes.find(n => n.id === currentNote.id) : null} onSave={handleSaveNote} onDelete={(id) => handleDelete(id, 'notes', setConfirmModal)} onArchive={toggleArchive} onOpenShare={(n) => { setNoteToShare(n); setIsShareModalOpen(true); }} onEmail={handleEmail} onSMS={handleSMS} onDoc={handleDocDownload} onDriveSave={handleDriveSave} onInternalLinkClick={(tid) => {
                 const target = notesRef.current.find(n => n.shortId === tid || n.id === tid);
-                if (target) handleViewNote(target.id);
-                handleInternalLinkClick(tid, notesRef.current);
-            }} allTags={knownTags} user={user} allNotes={notes} textWrap={textWrap} saturation={saturation} cardBrightness={cardBrightness} borderBrightness={borderBrightness} checklistPadding={checklistPadding} bulletPadding={bulletPadding} linkOpenBehavior={linkOpenBehavior} canGoBack={noteHistory.length > 0} onBack={() => handleBack(notesRef.current)} setPromptModal={setPromptModal} setToast={setToast} collapsedLines={memoizedCollapsedLines} onToggleSection={toggleSectionCollapse} />
+                const openTarget = () => {
+                    if (target) handleViewNote(target.id);
+                    handleInternalLinkClick(tid, notesRef.current);
+                };
+                if (isNoteLocked(target)) requireUnlock(openTarget); else openTarget();
+            }} allTags={knownTags} user={user} allNotes={otherNotes} textWrap={textWrap} saturation={saturation} cardBrightness={cardBrightness} borderBrightness={borderBrightness} checklistPadding={checklistPadding} bulletPadding={bulletPadding} linkOpenBehavior={linkOpenBehavior} canGoBack={noteHistory.length > 0} onBack={() => handleBack(notesRef.current)} setPromptModal={setPromptModal} setToast={setToast} collapsedLines={memoizedCollapsedLines} onToggleSection={toggleSectionCollapse} />
             <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} theme={theme} setTheme={setTheme} saturation={saturation} setSaturation={setSaturation} cardBrightness={cardBrightness} setCardBrightness={setCardBrightness} borderBrightness={borderBrightness} setBorderBrightness={setBorderBrightness} textWrap={textWrap} setTextWrap={setTextWrap} matchHeight={matchHeight} setMatchHeight={setMatchHeight} fontSize={fontSize} setFontSize={setFontSize} fontFamily={fontFamily} setFontFamily={setFontFamily} previewLineLimit={previewLineLimit} setPreviewLineLimit={setPreviewLineLimit} globalPreviewLineLimit={globalPreviewLineLimit} setGlobalPreviewLineLimit={setGlobalPreviewLineLimit} checklistPadding={checklistPadding} setChecklistPadding={setChecklistPadding} bulletPadding={bulletPadding} setBulletPadding={setBulletPadding} linkOpenBehavior={linkOpenBehavior} setLinkOpenBehavior={setLinkOpenBehavior} maxColumns={maxColumns} setMaxColumns={setMaxColumns} maxRecentTags={maxRecentTags} setMaxRecentTags={setMaxRecentTags} maxFavoriteTags={maxFavoriteTags} setMaxFavoriteTags={setMaxFavoriteTags} allTags={knownTags} tagParents={tagParents} tagChildren={tagChildren} onMoveTag={handleMoveTag} onUpdateRelationship={() => {}} onReverseRelationship={() => {}} onRenameTag={handleRenameTag} onDeleteTag={handleDeleteTag} onRefreshTags={handleRefreshTags} setConfirmModal={setConfirmModal} setPromptModal={setPromptModal} relationshipTypes={relationshipTypes} onAddRelationshipType={handleAddRelationshipType} onLocalExport={() => handleBulkExport(notes)} onDriveBackup={() => handleDriveBackup(notes)} onImportNotes={handleImportNotes} />
-            <ShareModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} note={noteToShare} onShare={handleShare} />
-            <PinModal isOpen={isPinModalOpen} onClose={() => setIsPinModalOpen(false)} mode={pinModalMode} onConfirm={(pin) => handlePinSubmit(pin, pinModalMode, pendingLockTag, setIsSessionUnlocked, setIsPinModalOpen, setPendingLockTag)} />
-            <LinksModal isOpen={isLinksModalOpen} onClose={() => setIsLinksModalOpen(false)} note={linkModalNote} allNotes={notes} onOpenNote={(n) => { 
+            <ShareModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} note={noteToShare && (notes.find(n => n.id === noteToShare.id) || noteToShare)} onShare={handleShare} onUnshare={handleUnshare} />
+            <PinModal isOpen={isPinModalOpen} onClose={closePinModal} mode={pinModalMode} onConfirm={(pin) => handlePinSubmit(pin, pinModalMode)} onForgot={handleForgotPin} />
+            <LinksModal isOpen={isLinksModalOpen} onClose={() => setIsLinksModalOpen(false)} note={linkModalNote} allNotes={otherNotes} onOpenNote={(listed) => {
+                const n = notes.find(x => x.id === listed.id);
+                if (isNoteLocked(n)) { requireUnlock(); return; }
                 // Check for fresher local version in localStorage pending buffer
                 const pendingKey = `pending_save_${n.id}`;
                 const localRaw = localStorage.getItem(pendingKey);
@@ -1022,9 +1037,10 @@ const App = () => {
     const { isAuthLoading, user } = useAuth();
     const { notes, loading, handleViewNote, handleSaveNote } = window.useNotes();
     const { setEmbeddingQueue, isSemanticSearchEnabled } = window.useSmart();
-    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView } = useUI();
-    const { look } = useSettings();
+    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView, unlockSession } = useUI();
+    const { look, isNoteLocked, locksKnown } = useSettings();
     const handledQueryParamRef = React.useRef(false);
+    const askedPinForLinkRef = React.useRef(false);
 
     React.useEffect(() => {
         if (!user || handledQueryParamRef.current) return;
@@ -1067,7 +1083,10 @@ const App = () => {
         if (noteParam) {
             if (notes && notes.length > 0) {
                 const target = notes.find(n => n.id === noteParam || (n.shortId && n.shortId.toLowerCase() === noteParam.toLowerCase()));
-                if (target) {
+                if (target && isNoteLocked(target)) {
+                    // Opens once the PIN has been entered: the unlock runs this effect again
+                    if (locksKnown && !askedPinForLinkRef.current) { askedPinForLinkRef.current = true; unlockSession(); }
+                } else if (target) {
                     handledQueryParamRef.current = true;
                     if (handleViewNote) handleViewNote(target.id);
                     setCurrentNote(target);
@@ -1081,7 +1100,7 @@ const App = () => {
                 handledQueryParamRef.current = true;
             }
         }
-    }, [user, notes, loading]);
+    }, [user, notes, loading, isNoteLocked]);
 
     // Turn things shared from other apps into notes: at start, and again once back online
     const addSharedItemRef = React.useRef(null);
