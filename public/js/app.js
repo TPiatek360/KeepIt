@@ -888,8 +888,9 @@ const MainContent = () => {
         onOpenShare: (note) => { setNoteToShare(note); setIsShareModalOpen(true); },
         onAddTag: addTagToNote, onColorChange: handleColorChange, onToggleMarkdownCheck: toggleMarkdownCheck, onDeleteCheckItem: handleDeleteCheckItem,
         onReorder: () => {}, onShowLinks: (note) => { setLinkModalNote(note); setIsLinksModalOpen(true); }, 
-        onInternalLinkClick: (tid) => {
-            const target = notes.find(n => n.shortId === tid || n.id === tid);
+        onInternalLinkClick: (linkedId) => {
+            const tid = window.resolveNoteId(linkedId, notes);
+            const target = notes.find(n => n.id === tid);
             const openTarget = () => {
                 if (target) handleViewNote(target.id);
                 handleInternalLinkClick(tid, notes);
@@ -899,6 +900,12 @@ const MainContent = () => {
         isLocked: isNoteLocked,
         setToast
     };
+
+    // Cards only redraw when their own note changes, so give them a link handler that always
+    // works with the current notes and locks. An old one would open outdated text.
+    const followLinkRef = React.useRef(null);
+    followLinkRef.current = cardProps.onInternalLinkClick;
+    cardProps.onInternalLinkClick = (linkedId) => followLinkRef.current(linkedId);
 
     const pinnedNotes = filteredNotes.filter(n => n.isPinned);
     const otherNotes = filteredNotes.filter(n => !n.isPinned);
@@ -1028,7 +1035,7 @@ const ModalsContainer = () => {
         isPinModalOpen, closePinModal, requireUnlock, pinModalMode, noteToShare, setNoteToShare,
         isLinksModalOpen, setIsLinksModalOpen, linkModalNote, handleBack, handleInternalLinkClick,
         confirmModal, setConfirmModal, promptModal, setPromptModal,
-        collapsedSections, toggleSectionCollapse
+        collapsedSections
     } = useUI();
     const {
         notes, handleSaveNote, handleDelete, toggleArchive, handleViewNote,
@@ -1049,14 +1056,15 @@ const ModalsContainer = () => {
 
     return (
         <>
-            <NoteEditor isOpen={isEditorOpen} onClose={() => setIsEditorOpen(false)} initialNote={currentNote} liveNote={currentNote ? notes.find(n => n.id === currentNote.id) : null} onSave={handleSaveNote} onDelete={(id) => handleDelete(id, 'notes', setConfirmModal)} onArchive={toggleArchive} onOpenShare={(n) => { setNoteToShare(n); setIsShareModalOpen(true); }} onEmail={handleEmail} onSMS={handleSMS} onDoc={handleDocDownload} onDriveSave={handleDriveSave} onInternalLinkClick={(tid) => {
-                const target = notesRef.current.find(n => n.shortId === tid || n.id === tid);
+            <NoteEditor isOpen={isEditorOpen} onClose={() => setIsEditorOpen(false)} initialNote={currentNote} liveNote={currentNote ? notes.find(n => n.id === currentNote.id) : null} onSave={handleSaveNote} onDelete={(id) => handleDelete(id, 'notes', setConfirmModal)} onArchive={toggleArchive} onOpenShare={(n) => { setNoteToShare(n); setIsShareModalOpen(true); }} onEmail={handleEmail} onSMS={handleSMS} onDoc={handleDocDownload} onDriveSave={handleDriveSave} onInternalLinkClick={(linkedId) => {
+                const tid = window.resolveNoteId(linkedId, notesRef.current);
+                const target = notesRef.current.find(n => n.id === tid);
                 const openTarget = () => {
                     if (target) handleViewNote(target.id);
                     handleInternalLinkClick(tid, notesRef.current);
                 };
                 if (isNoteLocked(target)) requireUnlock(openTarget); else openTarget();
-            }} allTags={knownTags} user={user} allNotes={otherNotes} textWrap={textWrap} saturation={saturation} cardBrightness={cardBrightness} borderBrightness={borderBrightness} checklistPadding={checklistPadding} bulletPadding={bulletPadding} linkOpenBehavior={linkOpenBehavior} canGoBack={noteHistory.length > 0} onBack={() => handleBack(notesRef.current)} setPromptModal={setPromptModal} setToast={setToast} collapsedLines={memoizedCollapsedLines} onToggleSection={toggleSectionCollapse} />
+            }} allTags={knownTags} user={user} allNotes={otherNotes} textWrap={textWrap} saturation={saturation} cardBrightness={cardBrightness} borderBrightness={borderBrightness} checklistPadding={checklistPadding} bulletPadding={bulletPadding} linkOpenBehavior={linkOpenBehavior} canGoBack={noteHistory.length > 0} onBack={() => handleBack(notesRef.current)} setPromptModal={setPromptModal} setToast={setToast} collapsedLines={memoizedCollapsedLines} />
             <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} theme={theme} setTheme={setTheme} saturation={saturation} setSaturation={setSaturation} cardBrightness={cardBrightness} setCardBrightness={setCardBrightness} borderBrightness={borderBrightness} setBorderBrightness={setBorderBrightness} textWrap={textWrap} setTextWrap={setTextWrap} matchHeight={matchHeight} setMatchHeight={setMatchHeight} fontSize={fontSize} setFontSize={setFontSize} fontFamily={fontFamily} setFontFamily={setFontFamily} previewLineLimit={previewLineLimit} setPreviewLineLimit={setPreviewLineLimit} globalPreviewLineLimit={globalPreviewLineLimit} setGlobalPreviewLineLimit={setGlobalPreviewLineLimit} checklistPadding={checklistPadding} setChecklistPadding={setChecklistPadding} bulletPadding={bulletPadding} setBulletPadding={setBulletPadding} linkOpenBehavior={linkOpenBehavior} setLinkOpenBehavior={setLinkOpenBehavior} maxColumns={maxColumns} setMaxColumns={setMaxColumns} maxRecentTags={maxRecentTags} setMaxRecentTags={setMaxRecentTags} maxFavoriteTags={maxFavoriteTags} setMaxFavoriteTags={setMaxFavoriteTags} allTags={knownTags} tagParents={tagParents} tagChildren={tagChildren} onMoveTag={handleMoveTag} onUpdateRelationship={() => {}} onReverseRelationship={() => {}} onRenameTag={handleRenameTag} onDeleteTag={handleDeleteTag} onRefreshTags={handleRefreshTags} setConfirmModal={setConfirmModal} setPromptModal={setPromptModal} relationshipTypes={relationshipTypes} onAddRelationshipType={handleAddRelationshipType} onLocalExport={() => handleBulkExport(notes)} onDriveBackup={() => handleDriveBackup(notes)} onImportNotes={handleImportNotes} />
             <ShareModal isOpen={isShareModalOpen} onClose={() => setIsShareModalOpen(false)} note={noteToShare && (notes.find(n => n.id === noteToShare.id) || noteToShare)} onShare={handleShare} onUnshare={handleUnshare} />
             <PinModal isOpen={isPinModalOpen} onClose={closePinModal} mode={pinModalMode} onConfirm={(pin) => handlePinSubmit(pin, pinModalMode)} onForgot={handleForgotPin} />
@@ -1155,9 +1163,7 @@ const App = () => {
                 } else if (!loading) {
                     handledQueryParamRef.current = true;
                 }
-            } else if (!loading) {
-                handledQueryParamRef.current = true;
-            }
+            } // With no notes yet, wait: they are still on their way
         }
     }, [user, notes, loading, isNoteLocked]);
 

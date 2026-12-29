@@ -114,7 +114,7 @@ const parseHtmlToMarkdown = (rootElement) => {
             case 'B': case 'STRONG': return `**${content}**`;
             case 'I': case 'EM': return `_${content}_`;
             case 'SPAN': 
-                if (node.classList.contains('task-handle') || node.classList.contains('task-checkbox') || node.classList.contains('task-delete')) return '';
+                if (node.classList.contains('task-handle') || node.classList.contains('task-checkbox') || node.classList.contains('task-delete') || node.classList.contains('list-toggle')) return '';
                 if (node.id && node.id.startsWith('pending-link-')) {
                     const selAttr = node.getAttribute('data-selected-text');
                     const attrStr = selAttr ? ` data-selected-text="${selAttr.replace(/"/g, '&quot;')}"` : '';
@@ -157,7 +157,7 @@ const draftKey = (value) => JSON.stringify(value).replace(/\u200B/g, '').replace
 // history.back() calls whose popstate event has not arrived yet
 let pendingHistoryBacks = 0;
 
-const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, onArchive, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, allTags, user, allNotes, onInternalLinkClick, textWrap = true, saturation = 1, cardBrightness = 1, borderBrightness = 1, checklistPadding = 0, bulletPadding = 0, canGoBack = false, onBack, setPromptModal, setToast, collapsedLines = new Set(), onToggleSection, linkOpenBehavior = 'newWindow' }) => {
+const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, onArchive, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, allTags, user, allNotes, onInternalLinkClick, textWrap = true, saturation = 1, cardBrightness = 1, borderBrightness = 1, checklistPadding = 0, bulletPadding = 0, canGoBack = false, onBack, setPromptModal, setToast, collapsedLines = new Set(), linkOpenBehavior = 'newWindow' }) => {
     const [title, setTitle] = React.useState('');
     const [content, setContent] = React.useState(''); // Store as Markdown
     const [initialHtml, setInitialHtml] = React.useState('');
@@ -203,7 +203,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     const { suggestTags, isAutoTaggingEnabled, extractTextFromImage, isOcrProcessing } = window.useSmart();
     const [isClosing, setIsClosing] = React.useState(false);
     const [isReady, setIsReady] = React.useState(false);
-    const { currentNote } = window.useUI();
+    const { currentNote, setFoldedItems } = window.useUI();
 
     // Robust Caret Positioning: Ensures caret lands in an actual TextNode inside list item content
     const setCaretInContent = (contentEl, atStart = true) => {
@@ -614,6 +614,9 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             setShowCompleted(true);
             dirtySinceRef.current = null;
             lastSaveRef.current = 0;
+            setActiveLink(null);
+            const scroller = editorRef.current?.closest('.overflow-y-auto');
+            if (scroller) scroller.scrollTop = 0;
 
             const initTitle = initialNote?.title || '';
             let initContent = initialNote?.content || '';
@@ -908,8 +911,16 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     }, [isOpen]);
 
     // Handle Content Updates (Debounced or on Blur/Save)
+    // Redraw the arrows after a change to the lists, and remember what is folded
+    const syncFolds = () => {
+        const folded = window.refreshFolds(editorRef.current);
+        const same = folded.size === collapsedLines.size && [...folded].every(key => collapsedLines.has(key));
+        if (!same && initialNote?.id) setFoldedItems(initialNote.id, () => folded);
+    };
+
     const handleContentChange = () => {
         if (!editorRef.current) return;
+        syncFolds();
         const markdown = parseHtmlToMarkdown(editorRef.current);
         setContent(markdown);
 
@@ -934,16 +945,22 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     };
 
     const hoverTimerRef = React.useRef(null);
+    const cancelHoverPreview = () => {
+        clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+        setHoveredPreview(null);
+    };
     const handleMouseMove = (e) => {
+        if (lastPointerRef.current === 'touch') return; // A tap also sends a mouse move
         const linkEl = e.target.closest('a');
         if (linkEl) {
-            const href = linkEl.getAttribute('href');
-            if (href && href.startsWith('internal://')) {
+            const linkedId = window.noteLinkId(linkEl.getAttribute('href'));
+            if (linkedId) {
                 if (hoverTimerRef.current) return; // Already scheduled or active
                 
                 hoverTimerRef.current = setTimeout(() => {
-                    const targetId = href.replace('internal://', '');
-                    const target = allNotes.find(n => n.shortId === targetId || n.id === targetId);
+                    const targetId = window.resolveNoteId(linkedId, allNotes);
+                    const target = allNotes.find(n => n.id === targetId);
                     if (target) {
                         const rect = linkEl.getBoundingClientRect();
                         setHoveredPreview({
@@ -969,19 +986,33 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         if (!isOpen) setHoveredPreview(null);
     }, [isOpen]);
 
+    const showLinkMenu = (linkEl) => {
+        const href = linkEl.getAttribute('href');
+        if (href) setActiveLink({ href, rect: linkEl.getBoundingClientRect(), node: linkEl, text: linkEl.textContent, isEditing: false });
+    };
+
+    // Long press or right-click: the way to edit a link that opens when tapped
+    const handleLinkContextMenu = (e) => {
+        const linkEl = e.target.closest('a');
+        if (!linkEl || linkEl.closest('.link-preview-card')) return;
+        if (window.noteLinkId(linkEl.getAttribute('href'))) e.preventDefault(); // The browser's own menu can't open these
+        showLinkMenu(linkEl);
+    };
+
+    // Tapping a link should not bring up the keyboard
+    const lastPointerRef = React.useRef('mouse');
+    const handleMouseDown = (e) => {
+        if (lastPointerRef.current === 'touch' && e.target.closest('a')) e.preventDefault();
+    };
+
     const handleEditorClick = (e) => {
         // 0. List Toggle (Collapse/Expand)
         const toggleEl = e.target.closest('.list-toggle');
         if (toggleEl) {
             e.preventDefault();
             e.stopPropagation();
-            window.toggleListCollapse(toggleEl);
-            
-            // Persist to context
-            if (initialNote?.id && onToggleSection) {
-                const li = toggleEl.closest('li');
-                if (li) onToggleSection(initialNote.id, li.getAttribute('data-line-index'));
-            }
+            window.toggleFold(toggleEl.closest('li'));
+            syncFolds();
             return;
         }
 
@@ -1009,7 +1040,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                 
                 // Force re-render to apply sorting
                 const currentMarkdown = parseHtmlToMarkdown(editorRef.current);
-                const newHtml = window.parseMarkdown(currentMarkdown, collapsedLines);
+                const newHtml = window.parseMarkdown(currentMarkdown, window.refreshFolds(editorRef.current));
 
                 // Preserve scroll
                 const scrollParent = editorRef.current.closest('.overflow-y-auto') || editorRef.current.parentElement;
@@ -1030,6 +1061,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             e.stopPropagation();
             const li = e.target.closest('li');
             if (li) {
+                window.foldedSubItems(li).forEach(sub => sub.classList.remove('is-hidden')); // They stay, so show them
                 li.remove();
                 handleContentChange();
             }
@@ -1056,14 +1088,20 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             if (href) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (href.startsWith('internal://')) {
-                    handleLinkClickInternal(href.replace('internal://', ''));
-                } else {
-                    window.open(href, linkOpenBehavior === 'sameTab' ? '_self' : '_blank');
-                }
+                openLink(href);
                 return;
             }
         }
+
+        // 1.8 Links: one to another note opens it, any other shows its menu
+        const linkEl = e.target.closest('a');
+        if (linkEl) {
+            e.preventDefault();
+            const href = linkEl.getAttribute('href');
+            if (window.noteLinkId(href)) openLink(href); else showLinkMenu(linkEl);
+            return;
+        }
+        setActiveLink(null);
 
         // 2. Redirect focus if clicking list padding/handle
         if (!li) {
@@ -1081,19 +1119,6 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             }
         }
 
-        // 3. Links
-        const linkEl = e.target.closest('a');
-        if (linkEl) {
-            const href = linkEl.getAttribute('href');
-            if (href) {
-                const rect = linkEl.getBoundingClientRect();
-                setActiveLink({ href, rect, node: linkEl, text: linkEl.textContent, isEditing: false });
-                e.preventDefault();
-            }
-        } else {
-            setActiveLink(null);
-        }
-        
         lastFocusedRef.current = editorRef.current;
     };
 
@@ -1297,11 +1322,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                         if (target.innerHTML.trim() === '') target.innerHTML = '<br>';
                     }
 
-                    if (li.nextSibling) {
-                        li.parentNode.insertBefore(newLine, li.nextSibling);
-                    } else {
-                        li.parentNode.appendChild(newLine);
-                    }
+                    (window.foldedSubItems(li).pop() || li).after(newLine);
                 }
 
                 // Move cursor to new line inside the text content (never behind the checkbox)
@@ -1468,6 +1489,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     // --- Drag and Drop (Native DOM Manipulation) ---
 
     const handlePointerDown = (e) => {
+        lastPointerRef.current = e.pointerType;
         const handle = e.target.closest('.task-handle');
         if (!handle) return;
         
@@ -1508,7 +1530,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             initialLeft: rect.left,
             initialTop: rect.top,
             initialIndent: parseInt(li.getAttribute('data-indent') || '0'),
-            nextSibling: li.nextSibling
+            nextSibling: li.nextSibling,
+            subItems: window.foldedSubItems(li)
         };
 
         li.classList.add('dragging');
@@ -1557,7 +1580,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             const next = (e.clientY - rect.top) / (rect.bottom - rect.top) > 0.5;
             
             if (next) {
-                targetLi.parentNode.insertBefore(dragState.current.node, targetLi.nextSibling);
+                (window.foldedSubItems(targetLi).filter(sub => sub !== dragState.current.node).pop() || targetLi).after(dragState.current.node);
             } else {
                 targetLi.parentNode.insertBefore(dragState.current.node, targetLi);
             }
@@ -1572,6 +1595,15 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             if (dragState.current.node) {
                 dragState.current.node.classList.remove('dragging');
                 dragState.current.node.style.opacity = '';
+                // Sub-items hidden under a folded item move along with it
+                const { node, subItems, initialIndent } = dragState.current;
+                const shift = parseInt(node.getAttribute('data-indent') || '0') - initialIndent;
+                node.after(...subItems);
+                subItems.forEach(sub => {
+                    const indent = parseInt(sub.getAttribute('data-indent') || '0') + shift;
+                    sub.setAttribute('data-indent', indent);
+                    sub.style.marginLeft = `${indent * 24}px`;
+                });
                 handleContentChange(); // Save new order/indent
             }
             document.body.style.cursor = '';
@@ -1909,18 +1941,27 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
         closeEditor();
         return true;
     };
-    requestCloseRef.current = handleInternalSaveAndClose;
 
     const handleBackInternal = () => {
         if (hasConflict) { handleInternalSaveAndClose(); return; }
         saveDraft();
         if (onBack) onBack();
     };
+    // After following a link, the phone's Back returns to the note it came from. False keeps the editor open.
+    requestCloseRef.current = () => {
+        if (!canGoBack || hasConflict) return handleInternalSaveAndClose();
+        handleBackInternal();
+        return false;
+    };
 
-    const handleLinkClickInternal = (tid) => {
+    const openLink = (href) => {
+        const linkedId = window.noteLinkId(href);
+        if (!linkedId) { window.open(href, linkOpenBehavior === 'sameTab' ? '_self' : '_blank'); return; }
+        cancelHoverPreview();
+        editorRef.current?.blur(); // The next note opens for reading, without the keyboard
         if (hasConflict) { handleInternalSaveAndClose(); return; }
         saveDraft();
-        if (onInternalLinkClick) onInternalLinkClick(tid);
+        if (onInternalLinkClick) onInternalLinkClick(linkedId);
     };
 
     const handleAddPreview = async () => {
@@ -2224,6 +2265,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                                 onKeyDown={handleKeyDown}
                                 onMouseMove={handleMouseMove}
                                 onClick={handleEditorClick}
+                                onMouseDown={handleMouseDown}
+                                onContextMenu={handleLinkContextMenu}
                                 onPointerDown={handlePointerDown}
                                 onPaste={(e) => {
                                     const text = e.clipboardData.getData('text');
@@ -2455,7 +2498,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
             <DrawingModal isOpen={isDrawingModalOpen} onClose={() => setIsDrawingModalOpen(false)} onSave={(dataUrl) => setAttachments([...attachments, { type: 'image', url: dataUrl }])} />
             
             {activeLink && (
-                <div className="fixed z-[100] bg-white dark:bg-gray-800 shadow-xl border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex items-center gap-3 animate-fade-in" style={{ top: activeLink.rect.bottom + 8, left: Math.max(16, Math.min(window.innerWidth - 300, activeLink.rect.left)) }}>
+                <div className="fixed z-[100] bg-white dark:bg-gray-800 shadow-xl border border-gray-200 dark:border-gray-700 rounded-lg py-2 px-3 flex items-center gap-3 animate-fade-in" style={{ top: Math.max(8, Math.min(window.innerHeight - 150, activeLink.rect.bottom + 8)), left: Math.max(16, Math.min(window.innerWidth - 370, activeLink.rect.left)) }}>
                     {activeLink.isEditing ? (
                          <div className="flex flex-col gap-2 p-1 min-w-[280px]">
                             <div className="flex items-center gap-2">
@@ -2499,21 +2542,17 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                         </div>
                     ) : (
                         <>
-                            <div className="flex flex-col min-w-0 max-w-[200px]">
-                                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Link Destination</span>
+                            <div className="flex flex-col min-w-0 max-w-[130px] sm:max-w-[200px]">
+                                <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Link</span>
                                 <span className="text-xs text-slate-500 dark:text-slate-400 truncate" title={activeLink.href}>{activeLink.href}</span>
                             </div>
                             <div className="h-6 w-px bg-gray-200 dark:bg-gray-700"></div>
                             <button onClick={() => setActiveLink({...activeLink, isEditing: true})} className="p-1.5 text-gray-500 hover:text-green-600 hover:bg-green-50 dark:hover:bg-green-900/30 rounded-md transition-colors" title="Edit Link"><Icons.Edit size={16} /></button>
                             <button onClick={handleAddPreview} className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-md transition-colors" title="Add Preview Stub"><Icons.Eye size={16} /></button>
                             <button onClick={() => { 
-                                if (activeLink.href.startsWith('internal://')) {
-                                    handleLinkClickInternal(activeLink.href.replace('internal://', ''));
-                                } else {
-                                    window.open(activeLink.href, linkOpenBehavior === 'sameTab' ? '_self' : '_blank'); 
-                                }
+                                openLink(activeLink.href);
                                 setActiveLink(null); 
-                            }} className="p-1.5 text-gray-500 hover:text-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-md transition-colors" title="Open Link"><Icons.ExternalLink size={16} /></button>
+                            }} className="px-3 py-2 text-sm font-medium bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500 text-white rounded-md transition-colors flex items-center gap-1.5" title="Open Link"><Icons.ExternalLink size={16} /> Open</button>
                             <button onClick={() => setActiveLink(null)} className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-md transition-colors" title="Close"><Icons.X size={16} /></button>
                         </>
                     )}
