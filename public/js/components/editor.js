@@ -183,6 +183,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
     const [hasConflict, setHasConflict] = React.useState(false);
     const [showComparison, setShowComparison] = React.useState(false);
 
+    const isGuest = !!initialNote?._path; // Someone else's note: only its text, color and attachments can change here
+
     const editorRef = React.useRef(null);
     const titleInputRef = React.useRef(null);
     const fileInputRef = React.useRef(null);
@@ -2342,7 +2344,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                             <button onClick={() => setShowShareMenu(!showShareMenu)} className={`p-2 rounded-full transition-colors ${showShareMenu ? 'text-purple-600 bg-black/5 dark:bg-white/10' : 'text-gray-500 hover:text-purple-600 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Share Options"><Icons.Share size={18} /></button>
                             {showShareMenu && (
                                 <div className="absolute bottom-full left-0 mb-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 py-1 z-50 animate-fade-in">
-                                    <button onClick={() => { onOpenShare({ ...initialNote, title, content, tags }); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.UserPlus size={14} /> Share with User</button>
+                                    {!isGuest && <button onClick={() => { onOpenShare({ ...initialNote, title, content, tags }); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.UserPlus size={14} /> Share with User</button>}
                                     <button onClick={() => { onEmail({ ...initialNote, title, content, tags }); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Mail size={14} /> Send via Email</button>
                                     <button onClick={() => { onSMS({ ...initialNote, title, content, tags }); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Message size={14} /> Send via SMS</button>
                                     <button onClick={() => { onDoc({ ...initialNote, title, content, tags }); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Doc size={14} /> Download for Docs</button>
@@ -2351,7 +2353,7 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                             )}
                         </div>
 
-                        <button onClick={() => setShowReminderInput(!showReminderInput)} className={`p-2 rounded-full transition-colors ${reminder ? 'bg-yellow-100 text-yellow-600' : 'text-gray-500 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Set Reminder"><Icons.Bell size={18} /></button>
+                        {!isGuest && <button onClick={() => setShowReminderInput(!showReminderInput)} className={`p-2 rounded-full transition-colors ${reminder ? 'bg-yellow-100 text-yellow-600' : 'text-gray-500 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Set Reminder"><Icons.Bell size={18} /></button>}
                         {showReminderInput && (
                             <div className="absolute bottom-full left-0 mb-2 z-50 p-3 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 flex flex-col gap-2 min-w-[250px] animate-fade-in">
                                 <input type="datetime-local" value={reminder} onChange={(e) => setReminder(e.target.value)} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm dark:text-white outline-none focus:border-slate-500 transition-colors" />
@@ -2392,15 +2394,15 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                         {initialNote?.id && (
                             <>
                                 <div className="h-6 w-px bg-gray-200 dark:bg-gray-700 mx-1"></div>
-                                <button onClick={() => { if(onArchive) { saveDraft(); onArchive(initialNote); onClose(); } }} className="p-2 text-gray-500 hover:bg-black/5 rounded-full" title={initialNote.isArchived ? "Unarchive" : "Archive"}><Icons.Archive size={18} /></button>
-                                <button onClick={() => { if(onDelete) { saveDraft(); onDelete(initialNote.id); onClose(); } }} className="p-2 text-gray-500 hover:bg-red-50 hover:text-red-500 rounded-full" title="Delete"><Icons.Trash size={18} /></button>
+                                {!isGuest && <button onClick={() => { if(onArchive) { saveDraft(); onArchive(initialNote); onClose(); } }} className="p-2 text-gray-500 hover:bg-black/5 rounded-full" title={initialNote.isArchived ? "Unarchive" : "Archive"}><Icons.Archive size={18} /></button>}
+                                <button onClick={() => { if(onDelete) { saveDraft(); onDelete(initialNote.id); onClose(); } }} className="p-2 text-gray-500 hover:bg-red-50 hover:text-red-500 rounded-full" title={isGuest ? "Remove from my notes" : "Delete"}><Icons.Trash size={18} /></button>
                             </>
                         )}
                     </div>
                     
                     <div className="flex flex-wrap gap-2 items-center relative">
-                        {tags.map(tag => <TagChip key={tag} label={tag} onRemove={(t) => setTags(tags.filter(x => x !== t))} color="blue" />)}
-                        <div className="relative">
+                        {tags.map(tag => <TagChip key={tag} label={tag} onRemove={isGuest ? undefined : (t) => setTags(tags.filter(x => x !== t))} color="blue" />)}
+                        {!isGuest && <div className="relative">
                             <input 
                                 type="text" 
                                 data-lpignore="true" 
@@ -2435,8 +2437,8 @@ const NoteEditor = ({ isOpen, onClose, initialNote, liveNote, onSave, onDelete, 
                                     ))}
                                 </div>
                             )}
-                        </div>
-                        <button onClick={handleSuggestTags} disabled={isSuggesting} className={`p-1.5 rounded-full transition-all ${isSuggesting ? 'bg-yellow-100 text-yellow-600 animate-pulse' : 'text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20'}`} title="Suggest Tags"><Icons.Zap size={16} /></button>
+                        </div>}
+                        {!isGuest && <button onClick={handleSuggestTags} disabled={isSuggesting} className={`p-1.5 rounded-full transition-all ${isSuggesting ? 'bg-yellow-100 text-yellow-600 animate-pulse' : 'text-yellow-500 hover:bg-yellow-50 dark:hover:bg-yellow-900/20'}`} title="Suggest Tags"><Icons.Zap size={16} /></button>}
                     </div>
 
                     {suggestions.length > 0 && (

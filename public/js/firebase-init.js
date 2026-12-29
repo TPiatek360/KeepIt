@@ -3,6 +3,7 @@ import { getMessaging, getToken } from "https://www.gstatic.com/firebasejs/11.6.
 import { 
     getAuth, 
     signInWithPopup, 
+    reauthenticateWithPopup,
     GoogleAuthProvider,
     signOut,
     onAuthStateChanged,
@@ -28,7 +29,8 @@ import {
     getDocs,
     enableIndexedDbPersistence,
     writeBatch,
-    arrayUnion
+    arrayUnion,
+    arrayRemove
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { 
     getStorage, 
@@ -80,6 +82,7 @@ window.googleProvider = googleProvider;
 window.GoogleAuthProvider = GoogleAuthProvider;
 window.appId = appId;
 window.signInWithPopup = signInWithPopup;
+window.reauthenticateWithPopup = reauthenticateWithPopup;
 window.signOut = signOut;
 window.onAuthStateChanged = onAuthStateChanged;
 window.signInWithCustomToken = signInWithCustomToken;
@@ -106,6 +109,7 @@ window.getDoc = getDoc;
 window.getDocs = getDocs;
 window.writeBatch = writeBatch;
 window.arrayUnion = arrayUnion;
+window.arrayRemove = arrayRemove;
 
 // Storage functions
 window.ref = ref;

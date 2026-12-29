@@ -215,6 +215,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
 }, (prev, next) => {
     // Custom comparison for React.memo
     if (prev.isCollapsed !== next.isCollapsed) return false;
+    if (prev.isLocked !== next.isLocked) return false;
     if (prev.isActive !== next.isActive) return false;
     if (prev.isAlarming !== next.isAlarming) return false;
     if (prev.saturation !== next.saturation) return false;
