@@ -1003,7 +1003,7 @@ const NoteProvider = ({ children }) => {
     const handleShare = async (noteId, email) => { 
         try { 
             await updateDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', noteId), { 
-                sharedWith: arrayUnion(email) 
+                sharedWith: arrayUnion(email.toLowerCase()) // Google account addresses are lowercase, and must match exactly
             }); 
             setToast({ message: "Note shared with " + email, type: 'success' });
         } catch (err) { 
@@ -1130,11 +1130,57 @@ const NoteProvider = ({ children }) => {
     };
     const handleColorChange = (noteId, colorKey) => handleSaveNote({ id: noteId, color: colorKey }, true);
 
-    const handleEmail = (note) => window.open(`https://mail.google.com/mail/?view=cm&fs=1&su=${encodeURIComponent(note.title || 'Note')}&body=${encodeURIComponent(`${note.title}\n\n${note.content}\n\nTags: ${note.tags?.join(', ')}`)}`, '_blank');
-    const handleSMS = (note) => window.open(`sms:?body=${encodeURIComponent(`${note.title || ''}: ${note.content || ''}`)}`, '_self');
-    const handleDocDownload = (note) => { const blob = new Blob([`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${note.title}</title></head><body><h1>${note.title}</h1><p>${note.content.replace(/\n/g, '<br>')}</p></body></html>`], { type: 'text/html' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${note.title.replace(/[^a-z0-9]/gi, '_')}.html`; a.click(); };
+    // Notes can be missing a title, text or tags
+    const noteAsText = (note) => [note.title, note.content, note.tags?.length ? `Tags: ${note.tags.join(', ')}` : ''].filter(Boolean).join('\n\n');
+    const noteAsHtml = (note) => {
+        const escape = (text) => (text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escape(note.title || 'Note')}</title></head><body>${note.title ? `<h1>${escape(note.title)}</h1>` : ''}<p>${escape(note.content).replace(/\n/g, '<br>')}</p></body></html>`;
+    };
+
+    const handleEmail = async (note) => {
+        const subject = encodeURIComponent(note.title || 'Note'), body = encodeURIComponent(noteAsText(note));
+        // Phones open their own email app. Gmail's compose page is made for computers.
+        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) return window.open(`mailto:?subject=${subject}&body=${body}`, '_self');
+        const compose = `https://mail.google.com/mail/?view=cm&fs=1&su=${subject}`;
+        if (body.length <= 6000) return window.open(`${compose}&body=${body}`, '_blank');
+        // Too long to pass along in a web address
+        try {
+            await navigator.clipboard.writeText(noteAsText(note));
+            window.open(compose, '_blank');
+            setToast({ message: "This note is too long to fill in. It's copied, so paste it into the email.", type: 'info' });
+        } catch (err) {
+            console.error('Copying the note failed:', err);
+            setToast({ message: 'This note is too long to email this way. Try Download for Docs.', type: 'error' });
+        }
+    };
+    const handleSMS = (note) => window.open(`sms:?body=${encodeURIComponent([note.title, note.content].filter(Boolean).join(': '))}`, '_self');
+    const handleDocDownload = (note) => {
+        const url = URL.createObjectURL(new Blob([noteAsHtml(note)], { type: 'text/html' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(note.title || 'Note').replace(/[^\p{L}\p{N}]+/gu, '_')}.html`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    };
     const handleCopyForDocs = (note) => { try { navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([`<h1>${note.title}</h1><p>${note.content.replace(/\n/g, '<br>')}</p>`], { type: 'text/html' }), 'text/plain': new Blob([`${note.title}\n\n${note.content}`], { type: 'text/plain' }) })]); } catch (err) { navigator.clipboard.writeText(`${note.title}\n\n${note.content}`); } };
-    const handleDriveSave = async (note) => { try { const provider = new GoogleAuthProvider(); provider.addScope('https://www.googleapis.com/auth/drive.file'); const result = await signInWithPopup(auth, provider); const body = `--foo\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name: `${note.title}.html`, mimeType: 'text/html'})}\r\n--foo\r\nContent-Type: text/html\r\n\r\n<h1>${note.title}</h1><p>${note.content.replace(/\n/g, '<br>')}</p>\r\n--foo--`; await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Authorization': `Bearer ${GoogleAuthProvider.credentialFromResult(result).accessToken}`, 'Content-Type': 'multipart/related; boundary=foo' }, body }); setToast({ message: "Saved to Drive!", type: 'success' }); } catch (err) {} };
+    const handleDriveSave = async (note) => {
+        try {
+            const provider = new GoogleAuthProvider();
+            provider.addScope('https://www.googleapis.com/auth/drive.file');
+            // Confirms the signed-in account. Signing in again could switch KeepIt to another account's notes.
+            const result = await reauthenticateWithPopup(auth.currentUser, provider);
+            const boundary = `keepit-${window.generateShortId()}${Date.now()}`;
+            const part = (type, text) => `--${boundary}\r\nContent-Type: ${type}; charset=UTF-8\r\n\r\n${text}\r\n`;
+            const body = part('application/json', JSON.stringify({ name: `${note.title || 'Note'}.html`, mimeType: 'text/html' })) + part('text/html', noteAsHtml(note)) + `--${boundary}--`;
+            const response = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', { method: 'POST', headers: { 'Authorization': `Bearer ${GoogleAuthProvider.credentialFromResult(result).accessToken}`, 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
+            if (!response.ok) throw new Error(`Drive upload returned ${response.status}`);
+            setToast({ message: "Saved to Drive!", type: 'success' });
+        } catch (err) {
+            if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') return;
+            console.error('Saving to Drive failed:', err);
+            setToast({ message: err.code === 'auth/user-mismatch' ? 'Choose the Google account you use for KeepIt.' : "The note couldn't be saved to Drive.", type: 'error' });
+        }
+    };
 
     const handleImportNotes = async (importedData, strategy) => {
         if (!user || !importedData.notes) return;

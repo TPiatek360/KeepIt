@@ -697,7 +697,7 @@ const MainContent = () => {
         collapsedSections, toggleSectionCollapse,
         isEditorOpen, setIsEditorOpen, currentNote, setCurrentNote, noteHistory, setNoteHistory,
         sortOrder, typeFilter, isCollapsed, unlockSession, requireUnlock,
-        setConfirmModal, handleInternalLinkClick, setToast
+        setConfirmModal, handleInternalLinkClick, setToast, setNoteToShare, setIsShareModalOpen
     } = useUI();
     const {
         notes, loading, handleSaveNote, handleViewNote,
@@ -888,6 +888,7 @@ const MainContent = () => {
         onDelete: (id) => handleDelete(id, currentView, setConfirmModal), 
         onRestore: handleRestore, onCopy: () => {}, onPin: toggleNotePin, onArchive: toggleArchive,
         onOpenShare: (note) => { setNoteToShare(note); setIsShareModalOpen(true); },
+        onEmail: handleEmail, onSMS: handleSMS, onDoc: handleDocDownload, onDriveSave: handleDriveSave,
         onAddTag: addTagToNote, onColorChange: handleColorChange, onToggleMarkdownCheck: toggleMarkdownCheck, onDeleteCheckItem: handleDeleteCheckItem,
         onReorder: () => {}, onShowLinks: (note) => { setLinkModalNote(note); setIsLinksModalOpen(true); }, 
         onInternalLinkClick: (linkedId) => {
