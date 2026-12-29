@@ -332,6 +332,8 @@ const Sidebar = () => {
     const [collapsedTags, setCollapsedTags] = React.useState(() => {
         try { return new Set(JSON.parse(localStorage.getItem('collapsedTags'))); } catch { return new Set(); }
     });
+    const [openTagMenu, setOpenTagMenu] = React.useState(null); // One tag's options at a time, on touchscreens
+    React.useEffect(() => { if (!isSidebarOpen) setOpenTagMenu(null); }, [isSidebarOpen]);
     const userMenuRef = React.useRef(null);
     
     const handleLogoutWithMenu = async () => { await handleLogout(); setShowUserMenu(false); };
@@ -425,7 +427,7 @@ const Sidebar = () => {
             const hasChildren = tagChildren[tag]?.length > 0, isCurrentlyCollapsed = visibleTagsSet ? false : collapsedTags.has(tag);
             return (
                 <React.Fragment key={`${tag}-${parentId}`}>
-                    <window.SidebarItem tag={tag} parentTag={parentId} relationshipType={c.type} isPinned={pinnedTags.includes(tag)} isSelected={selectedTags.includes(tag)} isLocked={lockedTags.includes(tag)} isExcluded={excludedTags.includes(tag)} depth={depth}
+                    <window.SidebarItem openMenu={openTagMenu} setOpenMenu={setOpenTagMenu} tag={tag} parentTag={parentId} relationshipType={c.type} isPinned={pinnedTags.includes(tag)} isSelected={selectedTags.includes(tag)} isLocked={lockedTags.includes(tag)} isExcluded={excludedTags.includes(tag)} depth={depth}
                         onClick={handleTagClick}
                         onTogglePin={() => toggleTagPin(tag)} onToggleLock={() => toggleTagLock(tag)} onToggleExclude={() => toggleTagExclude(tag)} onNoteDrop={handleNoteDrop} onMoveTag={handleMoveTag} onCreateChild={handleCreateChild}
                         onAddParent={handleAddParent}
@@ -536,7 +538,7 @@ const Sidebar = () => {
                             {collapsedTags.has('__pinned_hidden') && (
                                 <div className="mt-1">
                                     {excludedTags.map(tag => (
-                                        <window.SidebarItem 
+                                        <window.SidebarItem openMenu={openTagMenu} setOpenMenu={setOpenTagMenu}
                                             key={`pinned-hidden-${tag}`}
                                             tag={tag}
                                             depth={1}
@@ -579,7 +581,7 @@ const Sidebar = () => {
                                 {collapsedTags.has('__pinned_recent') && (
                                     <div className="mt-1">
                                         {visibleRecentTags.map(tag => (
-                                            <window.SidebarItem 
+                                            <window.SidebarItem openMenu={openTagMenu} setOpenMenu={setOpenTagMenu}
                                                 key={`pinned-recent-${tag}`}
                                                 tag={tag}
                                                 depth={1}
@@ -623,7 +625,7 @@ const Sidebar = () => {
                                 {collapsedTags.has('__pinned_favorite') && (
                                     <div className="mt-1">
                                         {favoriteTags.map(tag => (
-                                            <window.SidebarItem 
+                                            <window.SidebarItem openMenu={openTagMenu} setOpenMenu={setOpenTagMenu}
                                                 key={`pinned-favorite-${tag}`}
                                                 tag={tag}
                                                 depth={1}
@@ -651,7 +653,7 @@ const Sidebar = () => {
 
                         {/* User-Pinned Tags */}
                         {pinnedTags.map(tag => (
-                            <window.SidebarItem 
+                            <window.SidebarItem openMenu={openTagMenu} setOpenMenu={setOpenTagMenu}
                                 key={`pinned-${tag}`}
                                 tag={tag}
                                 isPinned={true}
