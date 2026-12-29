@@ -699,6 +699,7 @@ const stripLocalFields = (data) => Object.fromEntries(
 // What someone a note is shared with may change. firestore.rules enforces the same list.
 const GUEST_FIELDS = ['title', 'content', 'color', 'attachments'];
 const keepGuestFields = (data) => Object.fromEntries(Object.entries(data).filter(([k]) => GUEST_FIELDS.includes(k)));
+const timeInMs = (t) => t?.toMillis?.() ?? (t?.seconds ? t.seconds * 1000 : null);
 const readBuffer = (key) => { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } };
 
 // --- Note Provider ---
@@ -751,7 +752,8 @@ const NoteProvider = ({ children }) => {
 
     // Pass isNew with a client-made id to create a note. Saving again with the same id is then
     // always an update, so slow or offline saves cannot create copies.
-    const handleSaveNote = async (noteData, silent = false) => {
+    // Undo passes editedAt (ms) to give the note back its old edit time, and so its old place in the list.
+    const handleSaveNote = async (noteData, silent = false, editedAt = null) => {
         if (!user) return;
         if (noteData._masked) { requireUnlock(); return; } // A locked note's stand-in must never replace the note
         const { id: givenId, isNew: markedNew, ...allFields } = noteData;
@@ -766,7 +768,7 @@ const NoteProvider = ({ children }) => {
         }
         const isNew = markedNew || !givenId;
         const id = givenId || window.generateNoteId();
-        const payload = { ...stripLocalFields(rest), updatedAt: serverTimestamp() };
+        const payload = { ...stripLocalFields(rest), updatedAt: editedAt ? new Date(editedAt) : serverTimestamp() };
 
         if (isNew) {
             if (!payload.shortId) payload.shortId = window.generateShortId();
@@ -807,6 +809,7 @@ const NoteProvider = ({ children }) => {
             ...payload,
             id,
             localSavedAt: Date.now(),
+            _editedAt: editedAt,
             _known: knownContents,
             _token: token,
             _session: PAGE_SESSION,
@@ -818,7 +821,7 @@ const NoteProvider = ({ children }) => {
         } catch (e) { console.warn("LocalStorage full, write-ahead buffer skipped."); }
 
         // Update UI state immediately for responsiveness
-        const localPayload = { ...payload, updatedAt: { seconds: Math.floor(Date.now() / 1000) } };
+        const localPayload = { ...payload, updatedAt: { seconds: Math.floor((editedAt || Date.now()) / 1000) } };
         setCurrentNote(prev => {
             if (!prev) return prev;
             const isSame = prev.id ? prev.id === id : (isNew && prev.shortId === payload.shortId);
@@ -932,7 +935,29 @@ const NoteProvider = ({ children }) => {
         if (!user || !noteId || isSharedWithMe(noteId)) return;
         updateDoc(noteRefFor(noteId), { lastViewed: serverTimestamp() }).catch(err => console.warn("Could not record view:", err));
     };
-    const toggleArchive = (note) => handleSaveNote({ id: note.id, isArchived: !note.isArchived, isTrashed: false }, true);
+    // Moves a note to or from the archive or trash, and offers to put it back exactly where it was
+    const moveNote = (id, change, message) => {
+        const before = notesRef.current.find(n => n.id === id);
+        // An edit saved a moment ago (the editor does this just before) may not be in the list yet
+        const unsent = readBuffer(`pending_save_${id}`);
+        const editedMs = unsent?._editedAt || unsent?.localSavedAt || timeInMs(before?.updatedAt);
+        const saved = handleSaveNote({ id, ...change }, true);
+        if (!before || before._path) return saved; // Shared by someone else: nothing was moved
+        const trashedMs = timeInMs(before.trashedAt);
+        const undo = () => {
+            setToast(null);
+            handleSaveNote({
+                id,
+                isArchived: !!before.isArchived,
+                isTrashed: !!before.isTrashed,
+                trashedAt: before.isTrashed && trashedMs ? new Date(trashedMs) : null
+            }, true, editedMs);
+        };
+        setToast({ message, type: 'success', action: { label: 'Undo', onClick: undo } });
+        return saved;
+    };
+    const toggleArchive = (note) => moveNote(note.id, { isArchived: !note.isArchived, isTrashed: false },
+        note.isArchived ? "Note taken out of the archive" : "Note archived");
     const handleDelete = async (id, currentView, setConfirmModal) => { 
         if (!user) return; 
         if (isSharedWithMe(id)) {
@@ -957,7 +982,7 @@ const NoteProvider = ({ children }) => {
                 onConfirm: async () => { localStorage.removeItem(`pending_save_${id}`); try { await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'notes', id)); } catch (err) {} } 
             }); 
         } else { 
-            handleSaveNote({ id, isTrashed: true, trashedAt: serverTimestamp() }, true);
+            moveNote(id, { isTrashed: true, trashedAt: serverTimestamp() }, "Note moved to trash");
         } 
     };
     const handleRestore = (note) => handleSaveNote({ id: note.id, isTrashed: false, isArchived: false, trashedAt: null }, true);
@@ -1051,7 +1076,7 @@ const NoteProvider = ({ children }) => {
                 // Show changes this device has saved but the server has not confirmed yet
                 const local = readBuffer(`pending_save_${n.id}`);
                 if (local && (!n.updatedAt || local.localSavedAt / 1000 > (n.updatedAt.seconds || 0))) {
-                    return { ...n, ...stripLocalFields(local), updatedAt: { seconds: Math.floor(local.localSavedAt / 1000) } };
+                    return { ...n, ...stripLocalFields(local), updatedAt: { seconds: Math.floor((local._editedAt || local.localSavedAt) / 1000) } };
                 }
                 return n;
             });

@@ -1043,6 +1043,9 @@ const ModalsContainer = () => {
         handleShare, handleUnshare, handleImportNotes
     } = useNotes();
 
+    // Changes only with the message, so other updates on screen do not restart its timer
+    const closeToast = React.useCallback(() => setToast(null), [toast]);
+
     // ✅ LATEST NOTES REF: Ensures callbacks always have the freshest data without closure staleness
     const notesRef = React.useRef(notes);
     React.useEffect(() => { notesRef.current = notes; }, [notes]);
@@ -1095,7 +1098,7 @@ const ModalsContainer = () => {
             }} />
             <ConfirmationModal {...confirmModal} onClose={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))} />
             <PromptModal {...promptModal} onClose={() => setPromptModal(prev => ({ ...prev, isOpen: false }))} />
-            {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+            {toast && <Toast message={toast.message} type={toast.type} action={toast.action} onClose={closeToast} />}
         </>
     );
 };

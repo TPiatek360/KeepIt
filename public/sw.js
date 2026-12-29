@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v14-note-links';
+const CACHE_NAME = 'keepit-pro-v15-undo';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
