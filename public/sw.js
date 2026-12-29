@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v10-phone-fixes';
+const CACHE_NAME = 'keepit-pro-v11-collapse-pinned';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [

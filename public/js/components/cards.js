@@ -29,6 +29,12 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     const [showShareMenu, setShowShareMenu] = React.useState(false);
     const colorTheme = NOTE_COLORS[note.color] || NOTE_COLORS.default;
 
+    // Kept between renders: rebuilding the text mid-swipe removes the element under the finger, which ends the swipe
+    const previewHtml = React.useMemo(
+        () => isLocked || isCollapsed ? '' : window.parseMarkdown(note.content || '', collapsedLines, true, 20, true, true),
+        [note.content, isLocked, isCollapsed, [...collapsedLines].join()]
+    );
+
     const [swipeOffset, setSwipeOffset] = React.useState(0);
     const swipeRef = React.useRef(null); // { x, y, sideways, offset } while a finger is on the card
 
@@ -161,7 +167,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                                     wordBreak: 'break-word'
                                 } : {})
                             }} 
-                            dangerouslySetInnerHTML={{ __html: window.parseMarkdown(note.content || '', collapsedLines, true, 20, true, true) }} 
+                            dangerouslySetInnerHTML={{ __html: previewHtml }} 
                         />
                     )}
                 </div>
