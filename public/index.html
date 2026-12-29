@@ -20,11 +20,20 @@
             theme: {
                 extend: {
                     colors: {
+                        // A theme can replace these shades by setting the variables (see Twilight in style.css)
                         gray: {
-                            750: '#2d3748',
-                            850: '#1a202c',
+                            300: 'rgb(var(--gray-300, 209 213 219) / <alpha-value>)',
+                            400: 'rgb(var(--gray-400, 156 163 175) / <alpha-value>)',
+                            500: 'rgb(var(--gray-500, 107 114 128) / <alpha-value>)',
+                            600: 'rgb(var(--gray-600, 75 85 99) / <alpha-value>)',
+                            700: 'rgb(var(--gray-700, 55 65 81) / <alpha-value>)',
+                            800: 'rgb(var(--gray-800, 31 41 55) / <alpha-value>)',
+                            900: 'rgb(var(--gray-900, 17 24 39) / <alpha-value>)',
+                            750: 'rgb(var(--gray-750, 45 55 72) / <alpha-value>)',
+                            850: 'rgb(var(--gray-850, 26 32 44) / <alpha-value>)',
                             950: '#0d1117',
-                        }
+                        },
+                        slate: { 400: 'rgb(var(--slate-400, 148 163 184) / <alpha-value>)' }
                     },
                     animation: {
                         'shake': 'shake 0.82s cubic-bezier(.36,.07,.19,.97) both',
