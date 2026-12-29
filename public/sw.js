@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v18-midnight-nord';
+const CACHE_NAME = 'keepit-pro-v19-card-share';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [

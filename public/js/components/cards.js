@@ -23,10 +23,47 @@ const AudioPlayer = ({ src }) => {
     );
 };
 
+// Drawn on top of the page: a card cuts off anything that reaches past its edges
+const CardShareMenu = ({ anchorRef, items, note, onClose }) => {
+    const menuRef = React.useRef(null);
+    const [pos, setPos] = React.useState(null);
+
+    React.useLayoutEffect(() => {
+        const button = anchorRef.current.getBoundingClientRect(), menu = menuRef.current;
+        const fit = (value, size, room) => Math.max(8, Math.min(value, room - size - 8));
+        const above = button.top - menu.offsetHeight - 8;
+        setPos({
+            left: fit(button.right - menu.offsetWidth, menu.offsetWidth, window.innerWidth),
+            top: fit(above >= 8 ? above : button.bottom + 8, menu.offsetHeight, window.innerHeight)
+        });
+    }, []);
+
+    React.useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+        document.addEventListener('keydown', onKey);
+        window.addEventListener('resize', onClose);
+        return () => { document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onClose); };
+    }, []);
+
+    // React passes events on to the card, which would open the note or start a swipe
+    const stop = (e) => e.stopPropagation();
+    return ReactDOM.createPortal(
+        <div className="fixed inset-0 z-[60]" onClick={(e) => { stop(e); onClose(); }} onTouchStart={stop} onTouchMove={stop} onTouchEnd={stop} onTouchCancel={stop}>
+            <div ref={menuRef} role="menu" aria-label="Share note" onClick={stop} style={pos || { visibility: 'hidden' }} className="absolute w-52 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 py-1">
+                {items.map(([ItemIcon, label, action]) => (
+                    <button key={label} role="menuitem" onClick={() => { onClose(); action(note); }} className="w-full min-h-[44px] sm:min-h-0 text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><ItemIcon size={14} /> {label}</button>
+                ))}
+            </div>
+        </div>,
+        document.body
+    );
+};
+
 const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShare, onEmail, onSMS, onDoc, onDriveSave, onAddTag, onColorChange, onToggleCheck, onToggleMarkdownCheck, onDeleteCheckItem, isLocked, onUnlockRequest, onArchive, isArchived, onRestore, onReorder, isCollapsed, onShowLinks, onInternalLinkClick, allNotes, isActive, isAlarming, onDismissAlarm, saturation = 1, cardBrightness = 1, borderBrightness = 1, matchHeight = true, checklistPadding = 0, bulletPadding = 0, collapsedLines = new Set(), onToggleSection, previewLineLimit = 2, globalPreviewLineLimit = 0, setToast }) => {
     const [isDragOver, setIsDragOver] = React.useState(false);
     const [showColorPicker, setShowColorPicker] = React.useState(false);
     const [showShareMenu, setShowShareMenu] = React.useState(false);
+    const shareButtonRef = React.useRef(null);
     const colorTheme = NOTE_COLORS[note.color] || NOTE_COLORS.default;
 
     // Kept between renders: rebuilding the text mid-swipe removes the element under the finger, which ends the swipe
@@ -175,7 +212,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                 </div>
 
                 {/* Bottom Toolbar */}
-                <div className="k-card-bar bg-black/5 dark:bg-black/20 px-3 py-2 border-t border-black/5 dark:border-white/5 flex justify-between items-center opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity relative z-10">
+                <div className={`k-card-bar bg-black/5 dark:bg-black/20 px-3 py-2 border-t border-black/5 dark:border-white/5 flex justify-between items-center opacity-100 ${showShareMenu ? '' : 'sm:opacity-0 group-hover:opacity-100'} transition-opacity relative z-10`}>
                     <span className="text-[10px] text-gray-400 w-16 truncate">{note.updatedAt?.seconds ? new Date(note.updatedAt.seconds * 1000).toLocaleDateString() : 'Just now'}</span>
                     <div className="flex gap-1 items-center relative flex-wrap justify-end">
                         {isTrashed ? (
@@ -191,16 +228,15 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                             {showColorPicker && ( <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50" onClick={(e) => e.stopPropagation()}><ColorPicker selectedColor={note.color} onSelect={(c) => { onColorChange(note.id, c); setShowColorPicker(false); }} /></div> )}
                         </div>
                         <div className="relative">
-                            <button onClick={(e) => { e.stopPropagation(); setShowShareMenu(!showShareMenu); setShowColorPicker(false); }} className={`p-1.5 rounded-full transition-colors ${showShareMenu ? 'text-purple-600 bg-black/5 dark:bg-white/10' : 'text-gray-400 hover:text-purple-600 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Share Options"><Icons.Share size={14} /></button>
-                            {showShareMenu && (
-                                <div className="absolute bottom-full right-0 mb-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-100 dark:border-gray-700 py-1 z-50 animate-fade-in" onClick={(e) => e.stopPropagation()}>
-                                    <button onClick={() => { onOpenShare(note); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.UserPlus size={14} /> Share with User</button>
-                                    <button onClick={() => { onEmail(note); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Mail size={14} /> Send via Email</button>
-                                    <button onClick={() => { onSMS(note); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Message size={14} /> Send via SMS</button>
-                                    <button onClick={() => { onDoc(note); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Doc size={14} /> Download for Docs</button>
-                                    <button onClick={() => { onDriveSave(note); setShowShareMenu(false); }} className="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 flex items-center gap-2"><Icons.Upload size={14} /> Save to Drive</button>
-                                </div>
-                            )}
+                            <button ref={shareButtonRef} aria-haspopup="menu" aria-expanded={showShareMenu} onClick={(e) => { e.stopPropagation(); setShowShareMenu(!showShareMenu); setShowColorPicker(false); }} className={`p-1.5 rounded-full transition-colors ${showShareMenu ? 'text-purple-600 bg-black/5 dark:bg-white/10' : 'text-gray-400 hover:text-purple-600 hover:bg-black/5 dark:hover:bg-white/10'}`} title="Share Options"><Icons.Share size={14} /></button>
+                            {showShareMenu && <CardShareMenu anchorRef={shareButtonRef} onClose={() => setShowShareMenu(false)} items={[
+                                // Only the owner can share a note with others (_path marks someone else's note)
+                                !note._path && [Icons.UserPlus, 'Share with User', onOpenShare],
+                                [Icons.Mail, 'Send via Email', onEmail],
+                                [Icons.Message, 'Send via SMS', onSMS],
+                                [Icons.Doc, 'Download for Docs', onDoc],
+                                [Icons.Upload, 'Save to Drive', onDriveSave]
+                            ].filter(Boolean)} note={note} />}
                         </div>
                         <button onClick={(e) => { e.stopPropagation(); onDelete(note.id); }} className={`p-1.5 transition-colors rounded-full ${isTrashed ? 'text-red-600 bg-red-50 dark:bg-red-900/30 hover:bg-red-100' : 'text-gray-400 hover:text-red-600 hover:bg-black/5 dark:hover:bg-white/10'}`} title={isTrashed ? "Delete Forever" : "Trash"}>
                             {isTrashed ? <Icons.Trash2 size={14} /> : <Icons.Trash size={14} />}
