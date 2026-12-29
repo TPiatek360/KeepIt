@@ -440,44 +440,33 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
 [data-theme='sepia'] .sidebar-bg { background-color: var(--bg-sidebar) !important; }
 
 
-/* Midnight Theme */
-[data-theme='midnight'] {
-    --bg-main: #000000;
-    --bg-card: #0f0f0f;
-    --text-main: #e5e5e5;
-    --text-muted: #888888;
-    --border-color: #222222;
-    --bg-sidebar: #050505;
+/* Midnight and Nord: dark themes that swap Dark's grays (see tailwind.config in index.html).
+   Only for the Classic look: the other looks take theirs from looks.css. */
+[data-theme='midnight'][data-look='classic'] {
+    --gray-400: 163 163 163;
+    --gray-500: 148 148 148;
+    --gray-600: 56 56 56;
+    --gray-700: 34 34 34;
+    --gray-750: 26 26 26;
+    --gray-800: 15 15 15;
+    --gray-850: 5 5 5;
+    --gray-900: 0 0 0;
 }
-
-[data-theme='midnight'] body, 
-[data-theme='midnight'] .dark .bg-gray-900 { background-color: var(--bg-main) !important; color: var(--text-main) !important; }
-
-[data-theme='midnight'] .dark .bg-gray-800,
-[data-theme='midnight'] .dark .bg-gray-850 { background-color: var(--bg-card) !important; }
-
-[data-theme='midnight'] .dark .border-gray-700 { border-color: var(--border-color) !important; }
-
-[data-theme='midnight'] .dark .text-gray-400,
-[data-theme='midnight'] .dark .text-gray-500 { color: var(--text-muted) !important; }
-
-
-/* Nord Theme */
-[data-theme='nord'] {
-    --bg-main: #2e3440;
-    --bg-card: #3b4252;
-    --text-main: #d8dee9;
-    --text-muted: #81a1c1;
-    --border-color: #434c5e;
+[data-theme='nord'][data-look='classic'] {
+    --gray-300: 216 222 233;
+    --gray-400: 179 190 207;
+    --gray-500: 179 190 207;
+    --gray-600: 87 98 119;
+    --gray-700: 76 86 106;
+    --gray-750: 67 76 94;
+    --gray-800: 59 66 82;
+    --gray-850: 41 46 57;
+    --gray-900: 46 52 64;
+    --slate-400: 163 190 212;
 }
-
-[data-theme='nord'] body,
-[data-theme='nord'] .dark .bg-gray-900 { background-color: var(--bg-main) !important; color: var(--text-main) !important; }
-
-[data-theme='nord'] .dark .bg-gray-800,
-[data-theme='nord'] .dark .bg-gray-850 { background-color: var(--bg-card) !important; }
-
-[data-theme='nord'] .dark .border-gray-700 { border-color: var(--border-color) !important; }
+[data-theme='midnight'] body { background-color: #000000 !important; color: #e5e5e5 !important; }
+[data-theme='nord'] body { background-color: #2e3440 !important; color: #d8dee9 !important; }
+[data-theme='nord'][data-look='classic'] .task-line:not([data-checked="true"]) .task-checkbox { border-color: #8391aa; }
 [data-theme='nord'] .text-blue-500 { color: #88c0d0 !important; }
 
 
@@ -498,7 +487,7 @@ body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
     --scrollbar-thumb-hover: #b4b9c2;
 }
 /* The graph is always dark */
-[data-theme='twilight'] [data-view='graph'].k-main { --gray-300: initial; --gray-400: initial; --gray-500: initial; --gray-600: initial; --gray-700: initial; --gray-750: initial; --gray-800: initial; --gray-850: initial; --gray-900: initial; --slate-400: initial; }
+[data-theme] [data-view='graph'].k-main { --gray-300: initial; --gray-400: initial; --gray-500: initial; --gray-600: initial; --gray-700: initial; --gray-750: initial; --gray-800: initial; --gray-850: initial; --gray-900: initial; --slate-400: initial; }
 [data-theme='twilight'][data-look='classic'] [data-note]:not([data-note='default'], [data-note='gray']) .k-note-bg { background-color: color-mix(in srgb, var(--hue) 26%, #42464d); }
 [data-theme='twilight'][data-look='classic'] :is(.prose, .editor-container, .list-item-editor) a { color: #e0e6ee !important; }
 [data-theme='twilight'][data-look='classic'] .task-checkbox { border-color: #a9aeb8; }
