@@ -14,6 +14,48 @@ const Toast = ({ message, type = 'success', onClose, action }) => {
     );
 };
 
+const ReminderPicker = ({ reminder, onChange, onClose, user, setToast }) => {
+    const isAhead = window.isReminderAhead(reminder);
+    const [value, setValue] = React.useState(() => {
+        if (isAhead) return window.toLocalInput(window.reminderMs(reminder));
+        const nextHour = new Date();
+        nextHour.setHours(nextHour.getHours() + 1, 0, 0, 0);
+        return window.toLocalInput(nextHour.getTime());
+    });
+    const [error, setError] = React.useState('');
+    const deviceState = window.reminderDevice.state(user?.uid);
+
+    const handleSet = async () => {
+        if (!window.isReminderAhead(value)) { setError(value ? 'That time has already passed.' : 'Pick a date and time.'); return; }
+        onChange(value);
+        onClose();
+        const when = `Reminder set for ${window.formatReminder(value)}`;
+        let state = 'failed';
+        try { state = await window.reminderDevice.turnOn(user.uid); }
+        catch (err) { console.error("Reminders not turned on for this device:", err); }
+        const problem = {
+            off: "It won't ring on this device until you allow notifications.",
+            blocked: "It won't ring on this device: notifications are blocked in its settings.",
+            unsupported: "This browser can't ring. It will ring on your other devices that have reminders on.",
+            failed: "This device couldn't be turned on for it. Try the switch in Settings."
+        }[state];
+        setToast({ message: problem ? `${when}. ${problem}` : when, type: problem ? 'warning' : 'success' });
+    };
+
+    return (
+        <div className="k-reminder-picker absolute bottom-full left-0 mb-2 z-50 p-3 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-100 dark:border-gray-700 flex flex-col gap-2 w-[280px] max-w-full animate-fade-in">
+            <input type="datetime-local" aria-label="Reminder time" value={value} onChange={(e) => { setValue(e.target.value); setError(''); }} className="w-full p-2 bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg text-sm dark:text-white outline-none focus:border-slate-500 transition-colors" />
+            {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+            {deviceState === 'off' && <p className="text-xs text-gray-500 dark:text-gray-400">Your device will ask to allow notifications.</p>}
+            {deviceState === 'blocked' && <p className="text-xs text-gray-500 dark:text-gray-400">{window.REMINDER_BLOCKED_HELP}</p>}
+            <div className="flex gap-2">
+                <button onClick={handleSet} className="flex-1 min-h-[40px] px-3 rounded-lg bg-slate-700 hover:bg-slate-800 text-white text-sm font-medium">{isAhead ? 'Change' : 'Set reminder'}</button>
+                {isAhead && <button onClick={() => { onChange(''); onClose(); }} className="min-h-[40px] px-3 rounded-lg border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-gray-700">Remove</button>}
+            </div>
+        </div>
+    );
+};
+
 const TagChip = ({ label, onRemove, onClick, selected = false, color = "blue", className="" }) => {
     const baseClasses = "inline-flex items-center px-3 py-1 rounded-full text-sm font-medium transition-all duration-200 cursor-pointer select-none border";
     const colorClasses = {
@@ -130,6 +172,7 @@ const EmptyState = ({ type = 'notes', message }) => {
 };
 
 window.Toast = Toast;
+window.ReminderPicker = ReminderPicker;
 window.TagChip = TagChip;
 window.ColorPicker = ColorPicker;
 window.UserAvatar = UserAvatar;

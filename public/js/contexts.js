@@ -216,7 +216,7 @@ const AuthProvider = ({ children }) => {
             setToast({ message: msg, type: 'error' }); 
         } 
     };
-    const handleLogout = async () => { try { await signOut(auth); } catch (error) { console.error(error); } };
+    const handleLogout = async () => { try { await window.reminderDevice.turnOff(user.uid); } catch (error) { console.error(error); } try { await signOut(auth); } catch (error) { console.error(error); } };
 
     return (
         <AuthContext.Provider value={{ user, setUser, isAuthLoading, handleLogin, handleLogout }}>
@@ -722,35 +722,6 @@ const NoteProvider = ({ children }) => {
 
     const isSharedWithMe = (id) => !!notesRef.current.find(n => n.id === id)?._path;
 
-    const registerPushReminders = async () => {
-        if (!('serviceWorker' in navigator) || !('Notification' in window) || !window.messaging) {
-            console.log("Push notifications not supported on this browser.");
-            return null;
-        }
-        if (!window.FCM_VAPID_KEY) {
-            console.warn("FCM VAPID key is not configured (window.FCM_VAPID_KEY). Push notification registration skipped.");
-            return null;
-        }
-        try {
-            const permission = await Notification.requestPermission();
-            if (permission !== 'granted') {
-                console.log("Notification permission denied.");
-                return null;
-            }
-            
-            const registration = await navigator.serviceWorker.ready;
-            const token = await window.getToken(window.messaging, {
-                serviceWorkerRegistration: registration,
-                vapidKey: window.FCM_VAPID_KEY
-            });
-            console.log("FCM token successfully generated:", token);
-            return token;
-        } catch (err) {
-            console.error("Failed to generate FCM token:", err);
-            return null;
-        }
-    };
-
     // Pass isNew with a client-made id to create a note. Saving again with the same id is then
     // always an update, so slow or offline saves cannot create copies.
     // Undo passes editedAt (ms) to give the note back its old edit time, and so its old place in the list.
@@ -776,21 +747,7 @@ const NoteProvider = ({ children }) => {
             Object.assign(payload, { isPinned: false, isArchived: false, isTrashed: false, createdAt: serverTimestamp() });
         }
 
-        if (payload.reminder) {
-            registerPushReminders().then(async (token) => {
-                if (token && user) {
-                    try {
-                        await setDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'fcm_tokens', token), {
-                            token: token,
-                            deviceType: /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'mobile' : 'desktop',
-                            updatedAt: serverTimestamp()
-                        });
-                    } catch (e) {
-                        console.error("Failed to save FCM token to Firestore:", e);
-                    }
-                }
-            }).catch(e => console.warn("Push token registration skipped or failed:", e));
-        }
+        if ('reminder' in payload) payload.reminderAt = window.isReminderAhead(payload.reminder) ? window.reminderMs(payload.reminder) : null;
 
         // --- STEP 1: PRIORITIZE LOCAL SAVING ---
         const pendingKey = `pending_save_${id}`;
@@ -892,6 +849,7 @@ const NoteProvider = ({ children }) => {
         }
 
         const server = snap.data();
+        if (data.reminder === server.reminder) delete data.reminderAt; // It may have rung since
         const changed = Object.keys(data).filter(k => JSON.stringify(data[k]) !== JSON.stringify(server[k]));
         if (changed.length === 0) return finish();
 
@@ -1113,28 +1071,17 @@ const NoteProvider = ({ children }) => {
     }, [ownedNotes, sharedNotes]);
     notesRef.current = [...allOwnedNotes, ...sharedNotes];
 
+    // Reminders set before reminderAt existed, or through the API without a time zone
+    const reminderFilledRef = React.useRef(new Set());
     React.useEffect(() => {
-        if (window.AndroidInterface && notes) {
-            try {
-                const activeReminders = notes
-                    .filter(n => n.reminder && !n.isTrashed && !n.isArchived)
-                    .map(n => {
-                        const triggerTimeMs = new Date(n.reminder).getTime();
-                        return {
-                            id: n.id,
-                            title: n.title || 'Note Reminder',
-                            content: n.content || '',
-                            triggerTimeMs: triggerTimeMs
-                        };
-                    })
-                    .filter(r => r.triggerTimeMs > Date.now());
-
-                window.AndroidInterface.syncAlarms(JSON.stringify(activeReminders));
-            } catch (e) {
-                console.error("Failed to sync alarms with Android wrapper:", e);
-            }
-        }
-    }, [notes]);
+        allOwnedNotes.forEach(n => {
+            if (n.reminderAt !== undefined || !window.isReminderAhead(n.reminder)) return;
+            const key = `${n.id} ${n.reminder}`;
+            if (reminderFilledRef.current.has(key)) return;
+            reminderFilledRef.current.add(key);
+            updateDoc(noteRefFor(n.id), { reminderAt: window.reminderMs(n.reminder) }).catch(err => console.error("Reminder not scheduled:", err));
+        });
+    }, [allOwnedNotes]);
 
     const toggleMarkdownCheck = (noteId, lineIndex) => {
         const note = notes.find(n => n.id === noteId);

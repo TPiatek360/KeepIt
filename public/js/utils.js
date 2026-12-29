@@ -565,3 +565,64 @@ window.takeSharedItems = async (onItem) => {
     // One tab at a time, so an item never becomes two notes
     return navigator.locks ? navigator.locks.request(SHARE_CACHE, run) : run();
 };
+
+// --- Reminders ---
+// A note keeps the chosen local time in reminder ("2026-12-31T09:00") and the exact moment in
+// reminderAt (ms). functions/reminders.js sends it and then empties reminderAt.
+window.reminderMs = (reminder) => { const ms = reminder ? new Date(reminder).getTime() : NaN; return Number.isNaN(ms) ? null : ms; };
+window.isReminderAhead = (reminder) => (window.reminderMs(reminder) || 0) > Date.now();
+window.formatReminder = (reminder) => {
+    const date = new Date(reminder), now = new Date();
+    return date.toLocaleString([], {
+        weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+        ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {})
+    });
+};
+// The value a datetime-local field needs
+window.toLocalInput = (ms) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+
+// Each device has to be turned on once before reminders can ring on it
+const REMINDER_DEVICE_KEY = 'reminderDevice';
+const readReminderDevice = () => { try { return JSON.parse(localStorage.getItem(REMINDER_DEVICE_KEY)); } catch (e) { return null; } };
+const deviceDoc = (uid, token) => doc(db, 'artifacts', appId, 'users', uid, 'fcm_tokens', token);
+const within = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+const registerReminderDevice = async (uid) => {
+    const registration = await within(navigator.serviceWorker.ready, 10000);
+    const token = await within(window.getToken(window.messaging, { serviceWorkerRegistration: registration }), 30000);
+    if (!token) throw new Error('No push token');
+    const known = readReminderDevice();
+    if (known?.uid === uid && known.token === token && Date.now() - known.savedAt < 86400000) return;
+    await within(setDoc(deviceDoc(uid, token), {
+        token,
+        deviceType: /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'mobile' : 'desktop',
+        updatedAt: serverTimestamp()
+    }), 15000);
+    if (known?.uid === uid && known.token !== token) deleteDoc(deviceDoc(uid, known.token)).catch(console.error);
+    localStorage.setItem(REMINDER_DEVICE_KEY, JSON.stringify({ uid, token, savedAt: Date.now() }));
+};
+
+window.reminderDevice = {
+    // 'on', 'off', 'blocked' (in the browser's or phone's settings) or 'unsupported'
+    state: (uid) => {
+        if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window) || !window.messaging) return 'unsupported';
+        if (Notification.permission === 'denied') return 'blocked';
+        return Notification.permission === 'granted' && readReminderDevice()?.uid === uid ? 'on' : 'off';
+    },
+    // Call from a tap: browsers only show their permission question then. Returns the new state.
+    turnOn: async (uid) => {
+        const state = window.reminderDevice.state(uid);
+        if (state !== 'off') return state;
+        if (await Notification.requestPermission() === 'granted') await registerReminderDevice(uid);
+        return window.reminderDevice.state(uid);
+    },
+    // Push addresses change now and then, so check at every start
+    refresh: async (uid) => { if (window.reminderDevice.state(uid) === 'on') await registerReminderDevice(uid); },
+    turnOff: async (uid) => {
+        const known = readReminderDevice();
+        if (known?.uid !== uid) return;
+        await within(deleteDoc(deviceDoc(uid, known.token)), 5000);
+        localStorage.removeItem(REMINDER_DEVICE_KEY);
+    }
+};
+window.REMINDER_BLOCKED_HELP = "Notifications are blocked for KeepIt. Allow them in this device's settings, then try again.";

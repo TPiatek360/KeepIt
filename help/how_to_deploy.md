@@ -23,7 +23,8 @@ firebase deploy
 
 ### What this command updates:
 * **Frontend Web App (`public/`):** React components, service workers (`sw.js`), main app assets, styles, and icons.
-* **Cloud Functions (`functions/`):** Both `onNoteReminderWrite` and `sendPushNotification` backend triggers.
+* **Cloud Functions (`functions/`):** `sendReminders` (runs every minute and sends the reminders that are due) and `api`.
+* **Database index (`firestore.indexes.json`):** `sendReminders` finds nothing without the `reminderAt` index.
 * **Security Rules:** Database configurations (`firestore.rules`) and Cloud Storage configurations (`storage.rules`).
 
 ---
@@ -49,17 +50,10 @@ firebase deploy --only functions
 #### 💡 Pro-Tip: Target a Specific Function
 If you have multiple functions but only changed one, you can save build time by deploying **only that single function** by appending its name with a colon:
 
-* **Deploy only the Scheduler Trigger:**
+* **Deploy only the reminders:**
   ```powershell
-  firebase deploy --only functions:onNoteReminderWrite
+  firebase deploy --only functions:sendReminders
   ```
-  *(Purpose: Listens to Firestore note updates, manages Cloud Tasks, and schedules the exact notification timestamp).*
-  
-* **Deploy only the Delivery Webhook:**
-  ```powershell
-  firebase deploy --only functions:sendPushNotification
-  ```
-  *(Purpose: Triggered securely by Cloud Tasks to fetch FCM tokens and deliver the push notification payload to the user's active devices).*
 
 ### C. Deploy Security Rules Only
 If you only updated permissions in `firestore.rules` or `storage.rules`:
@@ -101,7 +95,7 @@ If you ever need to use a new Node.js package in your Cloud Functions (e.g. `axi
 
 ## 🧪 Local Testing with Firebase Emulators
 
-Before deploying live, you can run the entire suite locally (including Firestore, Functions, and Cloud Tasks/Scheduler triggers) to test reminders safely without touching production data:
+Before deploying live, you can run the entire suite locally (Firestore and Functions) to test safely without touching production data:
 
 1. **Start the Local Emulator Suite:**
    ```powershell

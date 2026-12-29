@@ -1109,7 +1109,7 @@ const App = () => {
     const { isAuthLoading, user } = useAuth();
     const { notes, loading, handleViewNote, handleSaveNote } = window.useNotes();
     const { setEmbeddingQueue, isSemanticSearchEnabled } = window.useSmart();
-    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView, unlockSession } = useUI();
+    const { setCurrentNote, isEditorOpen, setIsEditorOpen, setNoteHistory, setToast, isSidebarOpen, currentView, unlockSession, requireUnlock, handleInternalLinkClick } = useUI();
     const { look, isNoteLocked, locksKnown } = useSettings();
     const handledQueryParamRef = React.useRef(false);
     const askedPinForLinkRef = React.useRef(false);
@@ -1171,6 +1171,39 @@ const App = () => {
             } // With no notes yet, wait: they are still on their way
         }
     }, [user, notes, loading, isNoteLocked]);
+
+    // Reminders: a tapped notification opens its note
+    const openReminderRef = React.useRef(null);
+    openReminderRef.current = (noteId) => {
+        window.saveOpenNote?.();
+        const target = notes.find(n => n.id === noteId);
+        if (!target) { window.location.href = `/?note=${encodeURIComponent(noteId)}`; return; } // Still loading, or another view is open
+        const openTarget = () => { handleViewNote(noteId); handleInternalLinkClick(noteId, notes); };
+        if (isNoteLocked(target)) requireUnlock(openTarget); else openTarget();
+    };
+    React.useEffect(() => {
+        if (!user || !('serviceWorker' in navigator)) return;
+        const onMessage = (e) => { if (e.data?.type === 'open-note') openReminderRef.current(e.data.noteId); };
+        navigator.serviceWorker.addEventListener('message', onMessage);
+        window.reminderDevice.refresh(user.uid).catch(err => console.error('Reminders check failed:', err));
+        return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+    }, [user]);
+
+    // Say once on each device that it still has to be turned on
+    const hasReminderAhead = React.useMemo(() => notes.some(n => !n._path && window.isReminderAhead(n.reminder)), [notes]);
+    React.useEffect(() => {
+        if (!user || !hasReminderAhead || isEditorOpen || localStorage.getItem('reminderHintShown') || window.reminderDevice.state(user.uid) !== 'off') return;
+        localStorage.setItem('reminderHintShown', 'true');
+        const turnOn = async () => {
+            setToast(null);
+            let state = 'failed';
+            try { state = await window.reminderDevice.turnOn(user.uid); } catch (err) { console.error(err); }
+            setToast(state === 'on'
+                ? { message: 'Reminders will ring on this device.', type: 'success' }
+                : { message: "Reminders aren't on for this device yet. You can turn them on in Settings.", type: 'warning' });
+        };
+        setToast({ message: "Your reminders don't ring on this device yet.", type: 'info', action: { label: 'Turn on', onClick: turnOn } });
+    }, [user, hasReminderAhead, isEditorOpen]);
 
     // Turn things shared from other apps into notes: at start, and again once back online
     const addSharedItemRef = React.useRef(null);

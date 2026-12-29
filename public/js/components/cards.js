@@ -170,7 +170,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
                     )}
                 </div>
                 <div className="k-card-foot px-5 pb-3 flex justify-between items-end relative z-10">
-                    <div className="flex flex-wrap gap-2 flex-1">{note.tags?.slice(0, 3).map(tag => <span key={tag} className="k-chip text-xs bg-black/5 dark:bg-white/5 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-600">#{tag}</span>)}</div>
+                    <div className="flex flex-wrap gap-2 flex-1">{window.isReminderAhead(note.reminder) && <span className="k-chip k-reminder inline-flex items-center gap-1 text-xs bg-black/5 dark:bg-white/5 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-600"><Icons.Bell size={12} />{window.formatReminder(note.reminder)}</span>}{note.tags?.slice(0, 3).map(tag => <span key={tag} className="k-chip text-xs bg-black/5 dark:bg-white/5 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded-md border border-gray-200 dark:border-gray-600">#{tag}</span>)}</div>
                     {note.shortId && <div onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(`::${note.shortId}`); if(setToast) setToast({ message: 'ID copied!', type: 'success' }); }} className="text-[10px] font-mono text-gray-400 hover:text-slate-500 cursor-pointer ml-2 k-id">::{note.shortId}</div>}
                 </div>
 
@@ -234,6 +234,7 @@ const NoteCard = React.memo(({ note, onEdit, onDelete, onCopy, onPin, onOpenShar
     if (prev.note.isTrashed !== next.note.isTrashed) return false;
     if (prev.note.isArchived !== next.note.isArchived) return false;
     if (prev.note.color !== next.note.color) return false;
+    if (prev.note.reminder !== next.note.reminder) return false;
     if (JSON.stringify(prev.note.tags) !== JSON.stringify(next.note.tags)) return false;
     
     return true;

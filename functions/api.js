@@ -38,6 +38,15 @@ function createApiApp(admin, { APP_ID = "keepit-local" } = {}) {
         return null;
     };
 
+    // Helper: The moment a reminder rings (see reminders.js). A time without an offset, such as
+    // 2026-12-31T09:00, is the user's local time: undefined leaves it to the app to work out.
+    const reminderMoment = (reminder) => {
+        if (!reminder) return null;
+        if (!/T.*(Z|[+-]\d\d:?\d\d)$/i.test(String(reminder))) return undefined;
+        const ms = new Date(String(reminder)).getTime();
+        return ms > Date.now() ? ms : null;
+    };
+
     // Helper: Format a Firestore document snapshot into a clean note object
     const formatNote = (doc) => {
         const data = doc.data() || {};
@@ -285,6 +294,9 @@ function createApiApp(admin, { APP_ID = "keepit-local" } = {}) {
                 updatedAt: admin.firestore.FieldValue.serverTimestamp()
             };
 
+            const reminderAt = reminderMoment(reminder);
+            if (reminderAt !== undefined) payload.reminderAt = reminderAt;
+
             await newDocRef.set(payload);
 
             const savedDoc = await newDocRef.get();
@@ -332,7 +344,11 @@ function createApiApp(admin, { APP_ID = "keepit-local" } = {}) {
             if (body.isPinned !== undefined) updates.isPinned = !!body.isPinned;
             if (body.isArchived !== undefined) updates.isArchived = !!body.isArchived;
             if (body.isTrashed !== undefined) updates.isTrashed = !!body.isTrashed;
-            if (body.reminder !== undefined) updates.reminder = body.reminder ? String(body.reminder) : null;
+            if (body.reminder !== undefined) {
+                updates.reminder = body.reminder ? String(body.reminder) : null;
+                const reminderAt = reminderMoment(body.reminder);
+                updates.reminderAt = reminderAt === undefined ? admin.firestore.FieldValue.delete() : reminderAt;
+            }
             if (body.relations !== undefined && Array.isArray(body.relations)) updates.relations = body.relations;
 
             // Content update or appendContent convenience helper

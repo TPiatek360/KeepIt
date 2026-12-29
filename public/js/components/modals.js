@@ -141,6 +141,8 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
     } = window.useSmart();
     const { look, setLook, smallSubtags, setSmallSubtags } = window.useSettings();
     const [activeTab, setActiveTab] = React.useState('appearance');
+    const [isReminderBusy, setIsReminderBusy] = React.useState(false);
+    const [reminderProblem, setReminderProblem] = React.useState('');
     const [editingTag, setEditingTag] = React.useState(null);
     const [editValue, setEditValue] = React.useState('');
     const [tagFilter, setTagFilter] = React.useState('');
@@ -161,6 +163,26 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
     const [copiedKey, setCopiedKey] = React.useState(false);
     const [copiedEndpoint, setCopiedEndpoint] = React.useState(false);
     const [apiKeyError, setApiKeyError] = React.useState('');
+
+    const reminderState = window.reminderDevice.state(currentUser?.uid);
+    const reminderText = reminderProblem || {
+        on: 'Note reminders ring here, even when KeepIt is closed',
+        off: 'Turn on to have note reminders ring here',
+        blocked: window.REMINDER_BLOCKED_HELP,
+        unsupported: "This browser can't receive reminders"
+    }[reminderState];
+    const toggleReminders = async () => {
+        setIsReminderBusy(true);
+        setReminderProblem('');
+        try {
+            if (reminderState === 'on') await window.reminderDevice.turnOff(currentUser.uid);
+            else await window.reminderDevice.turnOn(currentUser.uid);
+        } catch (err) {
+            console.error("Reminders switch failed:", err);
+            setReminderProblem("That didn't work. Check your connection and try again.");
+        }
+        setIsReminderBusy(false);
+    };
 
     const fetchApiKeys = React.useCallback(async () => {
         if (!currentUser) return;
@@ -320,6 +342,15 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
                                         <button key={id} onClick={() => setLook(id)} aria-pressed={look === id} className={`p-3 rounded-xl border-2 text-xs font-medium transition-all ${look === id ? 'border-slate-500 bg-slate-50 text-slate-700 dark:bg-slate-900/30 dark:text-slate-300 dark:border-slate-500' : 'border-gray-100 dark:border-gray-700 text-gray-500 dark:text-gray-400'}`}>{label}</button>
                                     ))}
                                 </div>
+                             </div>
+                             <div className="flex items-center justify-between gap-3">
+                                 <div className="flex flex-col">
+                                     <span className="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Reminders on this device</span>
+                                     <span className="text-xs text-gray-400">{reminderText}</span>
+                                 </div>
+                                 <button role="switch" aria-checked={reminderState === 'on'} aria-label="Reminders on this device" disabled={isReminderBusy || reminderState === 'blocked' || reminderState === 'unsupported'} onClick={toggleReminders} className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${reminderState === 'on' ? 'bg-slate-700 dark:bg-slate-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                                     <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${reminderState === 'on' ? 'translate-x-6' : 'translate-x-1'}`} />
+                                 </button>
                              </div>
                              <div className="flex items-center justify-between">
                                  <div className="flex flex-col">
