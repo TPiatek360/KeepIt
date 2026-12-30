@@ -1,4 +1,4 @@
-const CACHE_NAME = 'keepit-pro-v22-notebooks';
+const CACHE_NAME = 'keepit-pro-v23-notebook-drag';
 // Things shared from other apps wait here until they are in a note (see utils.js)
 const SHARE_CACHE = 'keepit-shared-items';
 const urlsToCache = [
