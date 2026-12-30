@@ -72,7 +72,9 @@ const PickTagModal = ({ picked, onClose, onPick }) => {
 const SelectBar = ({ pickable }) => {
     const { currentView, stopSelecting, setConfirmModal, setToast } = window.useUI();
     const { changeNotes, deleteNotesForever } = window.useNotes();
-    const [open, setOpen] = React.useState(null); // 'tag' or 'color'
+    const [open, setOpen] = React.useState(null); // 'tag', 'color' or 'move'
+    const { isOn: hasNotebooks, notebookOf } = window.useNotebooks();
+    const moveToNotebook = window.useMoveToNotebook();
     const picked = usePickedNotes(pickable);
     const ids = picked.map(n => n.id);
     const none = picked.length === 0;
@@ -106,13 +108,16 @@ const SelectBar = ({ pickable }) => {
         ['Color', Icons.Palette, () => setOpen(open === 'color' ? null : 'color')],
         [allPinned ? 'Unpin' : 'Pin', Icons.Pin, () => setPinned(!allPinned)],
         allArchived || currentView === 'archive' ? ['Unarchive', Icons.Unarchive, () => setArchived(false)] : ['Archive', Icons.Archive, () => setArchived(true)],
+        hasNotebooks && ['Move', Icons.Book, () => setOpen(open === 'move' ? null : 'move')],
         ['Trash', Icons.Trash, trash]
-    ];
+    ].filter(Boolean);
+    const sharedNotebook = picked.every(n => notebookOf(n) === notebookOf(picked[0])) ? notebookOf(picked[0]) : null;
     return (
         <div role="toolbar" aria-label="Actions for the selected notes" className="k-select-bar relative shrink-0 z-30 flex justify-around sm:justify-center sm:gap-2 px-1 py-1 border-t border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-850">
             {open === 'color' && <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2"><ColorPicker selectedColor={picked.every(n => n.color === picked[0]?.color) ? picked[0]?.color : null} onSelect={setColor} /></div>}
+            {open === 'move' && <div className="absolute bottom-full right-2 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 mb-2"><window.NotebookMenu value={sharedNotebook} onPick={(id) => { setOpen(null); stopSelecting(); moveToNotebook(ids, id); }} /></div>}
             {actions.map(([label, ActionIcon, run]) => (
-                <button key={label} onClick={run} disabled={none} className="min-w-[60px] min-h-[52px] px-2 flex flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-gray-700 dark:text-gray-200 enabled:hover:bg-gray-100 dark:enabled:hover:bg-gray-700 disabled:opacity-40">
+                <button key={label} onClick={run} disabled={none} className="flex-1 sm:flex-none min-w-0 sm:min-w-[60px] min-h-[52px] px-1 sm:px-2 flex flex-col items-center justify-center gap-1 rounded-lg text-xs font-medium text-gray-700 dark:text-gray-200 enabled:hover:bg-gray-100 dark:enabled:hover:bg-gray-700 disabled:opacity-40">
                     <ActionIcon size={20} />{label}
                 </button>
             ))}

@@ -326,6 +326,7 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
                  </div>
                  <div className="flex border-b border-gray-100 dark:border-gray-700 relative z-10 overflow-x-auto custom-scrollbar shrink-0 bg-gray-50/50 dark:bg-black/10">
                      <button onClick={() => setActiveTab('appearance')} className={`flex-1 py-3 text-sm font-medium whitespace-nowrap px-6 transition-colors ${activeTab === 'appearance' ? 'text-slate-700 dark:text-slate-300 border-b-2 border-slate-700 dark:border-slate-400 bg-white dark:bg-gray-800' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>Appearance</button>
+                     <button onClick={() => setActiveTab('notebooks')} className={`flex-1 py-3 text-sm font-medium whitespace-nowrap px-6 transition-colors ${activeTab === 'notebooks' ? 'text-slate-700 dark:text-slate-300 border-b-2 border-slate-700 dark:border-slate-400 bg-white dark:bg-gray-800' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>Notebooks</button>
                      <button onClick={() => setActiveTab('smart')} className={`flex-1 py-3 text-sm font-medium whitespace-nowrap px-6 transition-colors ${activeTab === 'smart' ? 'text-slate-700 dark:text-slate-300 border-b-2 border-slate-700 dark:border-slate-400 bg-white dark:bg-gray-800' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>Smart Features</button>
                      <button onClick={() => setActiveTab('tags')} className={`flex-1 py-3 text-sm font-medium whitespace-nowrap px-6 transition-colors ${activeTab === 'tags' ? 'text-slate-700 dark:text-slate-300 border-b-2 border-slate-700 dark:border-slate-400 bg-white dark:bg-gray-800' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>Manage Tags</button>
                      <button onClick={() => setActiveTab('relationships')} className={`flex-1 py-3 text-sm font-medium whitespace-nowrap px-6 transition-colors ${activeTab === 'relationships' ? 'text-slate-700 dark:text-slate-300 border-b-2 border-slate-700 dark:border-slate-400 bg-white dark:bg-gray-800' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}`}>Relationships</button>
@@ -652,6 +653,8 @@ const SettingsModal = ({ isOpen, onClose, theme, setTheme, saturation, setSatura
                                 </div>
                              </div>
                          </div>
+                     ) : activeTab === 'notebooks' ? (
+                         <window.NotebookSettings />
                      ) : activeTab === 'smart' ? (
                         <div className="space-y-8">
                             <div>
