@@ -28,30 +28,118 @@ const useMoveToNotebook = () => {
         (count) => `${count === 1 ? 'Note' : `${count} notes`} moved to ${nameOf(id)}`, { keepsEditTime: true });
 };
 
-// The switcher above the notes. With a mouse, a note can also be dropped on a notebook.
+// Lets a finger drag a card: hold it until it lifts, then move. The browser's own touch dragging differs
+// between devices, so this sends the same drag events a mouse does, and every drop place works with both.
+const enableTouchDrag = () => {
+    let press = null; // { card, x, y, timer } while a finger rests on a card
+    let drag = null;  // { face, ghost, data, over } once it has lifted
+    const send = (el, type, x, y) => el?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: drag.data, clientX: x, clientY: y }));
+    const place = (x, y) => { drag.ghost.style.transform = `translate(${x - 90}px, ${y + 14}px)`; };
+    const lift = () => {
+        const { card, x, y } = press;
+        const face = card.querySelector('.k-card-face');
+        if (!face || !card.isConnected) return;
+        const ghost = document.createElement('div');
+        ghost.className = 'k-ghost fixed left-0 top-0 z-[80] w-[180px] truncate px-3 py-2 rounded-lg shadow-xl bg-slate-700 text-white text-sm font-semibold pointer-events-none';
+        ghost.textContent = card.querySelector('.k-card-title')?.textContent || card.querySelector('.note-preview-content')?.textContent.trim().slice(0, 60) || 'Note';
+        document.body.append(ghost);
+        drag = { face, ghost, data: new DataTransfer(), over: null };
+        document.documentElement.classList.add('k-touch-drag');
+        card.style.opacity = 0.5;
+        place(x, y);
+        send(face, 'dragstart', x, y);
+    };
+    const finish = (dropAt) => {
+        clearTimeout(press?.timer);
+        if (drag) {
+            if (dropAt) send(drag.over, 'drop', dropAt.clientX, dropAt.clientY); else send(drag.over, 'dragleave', 0, 0);
+            send(drag.face.isConnected ? drag.face : document.body, 'dragend', 0, 0);
+            drag.ghost.remove();
+            press.card.style.opacity = '';
+            document.documentElement.classList.remove('k-touch-drag');
+        }
+        press = drag = null;
+    };
+    const onStart = (e) => {
+        if (press) { finish(); return; } // A second finger cancels
+        const card = e.target.closest?.('.k-card');
+        if (!card || e.touches.length > 1 || e.target.closest('button, .k-pick')) return;
+        press = { card, x: e.touches[0].clientX, y: e.touches[0].clientY, timer: setTimeout(lift, 350) }; // Before the browser's own long press
+    };
+    const onMove = (e) => {
+        if (!press) return;
+        const { clientX: x, clientY: y } = e.touches[0];
+        if (!drag) { if (Math.hypot(x - press.x, y - press.y) > 10) finish(); return; } // A scroll or a swipe
+        e.preventDefault();
+        e.stopPropagation();
+        place(x, y);
+        const over = document.elementFromPoint(x, y);
+        if (over !== drag.over) { send(drag.over, 'dragleave', x, y); drag.over = over; send(over, 'dragenter', x, y); }
+        send(over, 'dragover', x, y);
+    };
+    const onEnd = (e) => {
+        if (drag) { e.preventDefault(); e.stopPropagation(); } // Not a tap on the card
+        finish(e.changedTouches[0]);
+    };
+    const onCancel = () => finish();
+    const hold = (e) => { if (drag && e.isTrusted) { e.preventDefault(); e.stopPropagation(); } }; // The browser's menu or its own drag
+    const listeners = [['touchstart', onStart], ['touchmove', onMove], ['touchend', onEnd], ['touchcancel', onCancel], ['contextmenu', hold], ['dragstart', hold]];
+    const options = { capture: true, passive: false };
+    listeners.forEach(([type, fn]) => document.addEventListener(type, fn, options));
+    return () => { finish(); listeners.forEach(([type, fn]) => document.removeEventListener(type, fn, options)); };
+};
+
+// The switcher above the notes. While a card is dragged (hold it on a touchscreen), large drop targets cover it.
 const NotebookBar = () => {
     const { isOn, list, current, setCurrent, nameOf } = useNotebooks();
     const { currentView } = window.useUI();
     const move = useMoveToNotebook();
     const [over, setOver] = React.useState(null);
-    if (!isOn || currentView === 'trash' || currentView === 'stats') return null;
+    const [isDragging, setIsDragging] = React.useState(false);
+    const isShown = isOn && currentView !== 'trash' && currentView !== 'stats';
+    React.useEffect(() => {
+        if (!isShown) return;
+        let timer;
+        // A moment later: changing the page right at the start makes the browser drop the drag
+        const start = (e) => { if (e.target.closest?.('.k-card')) timer = setTimeout(() => setIsDragging(true), 50); };
+        // Afterwards, so that the target is still there to receive the drop
+        const end = () => { clearTimeout(timer); timer = setTimeout(() => { setIsDragging(false); setOver(null); }); };
+        document.addEventListener('dragstart', start);
+        document.addEventListener('dragend', end);
+        document.addEventListener('drop', end, true);
+        const stopTouchDrag = enableTouchDrag();
+        return () => { stopTouchDrag(); end(); document.removeEventListener('dragstart', start); document.removeEventListener('dragend', end); document.removeEventListener('drop', end, true); };
+    }, [isShown]);
+    if (!isShown) return null;
     const drop = (id) => (e) => {
         e.preventDefault(); setOver(null);
         try {
             const data = JSON.parse(e.dataTransfer.getData('application/json'));
-            if (data.type === 'NOTE' && id !== 'all') move([data.id], id);
+            if (data.type === 'NOTE') move([data.id], id);
         } catch (err) { console.error(err); }
     };
     return (
-        <nav aria-label="Notebooks" className="k-books shrink-0 flex gap-1 px-3 sm:px-5 pt-2 overflow-x-auto">
-            {[{ id: 'all', name: 'All' }, ...list].map(({ id, name }) => (
-                <button key={id} aria-pressed={current === id} onClick={() => setCurrent(id)}
-                    onDragOver={(e) => { if (id !== 'all') { e.preventDefault(); setOver(id); } }} onDragLeave={() => setOver(null)} onDrop={drop(id)}
-                    className={`k-book shrink-0 min-h-[40px] px-4 rounded-lg text-sm font-medium whitespace-nowrap ${over === id ? 'ring-2 ring-slate-400' : ''} ${current === id
-                        ? 'bg-slate-200 text-slate-800 dark:bg-slate-600 dark:text-white'
-                        : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}>{name}</button>
-            ))}
-        </nav>
+        <div className="relative shrink-0">
+            <nav aria-label="Notebooks" className="k-books flex gap-1 px-3 sm:px-5 pt-2 overflow-x-auto">
+                {[{ id: 'all', name: 'All' }, ...list].map(({ id, name }) => (
+                    <button key={id} aria-pressed={current === id} onClick={() => setCurrent(id)}
+                        className={`k-book shrink-0 min-h-[40px] px-4 rounded-lg text-sm font-medium whitespace-nowrap ${current === id
+                            ? 'bg-slate-200 text-slate-800 dark:bg-slate-600 dark:text-white'
+                            : 'text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'}`}>{name}</button>
+                ))}
+            </nav>
+            {isDragging && (
+                <div className="k-drops absolute inset-x-0 top-0 z-40 flex flex-wrap gap-2 p-2 bg-white dark:bg-gray-850 border-b border-gray-200 dark:border-gray-700 shadow-lg">
+                    {list.filter(b => b.id !== current).map(({ id, name }) => (
+                        <div key={id} onDragEnter={(e) => { e.preventDefault(); setOver(id); }} onDragOver={(e) => { e.preventDefault(); if (over !== id) setOver(id); }} onDragLeave={() => setOver(null)} onDrop={drop(id)}
+                            className={`k-drop flex-1 min-w-[30%] h-20 px-2 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed text-sm font-semibold ${over === id
+                                ? 'border-slate-600 bg-slate-600 text-white' : 'border-gray-400 dark:border-gray-500 text-gray-700 dark:text-gray-200'}`}>
+                            <Icons.Book size={20} className="pointer-events-none" /><span className="pointer-events-none max-w-full truncate">{name}</span>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 };
 

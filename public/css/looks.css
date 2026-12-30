@@ -9,6 +9,9 @@
 .small-subtags .k-tag[data-depth="2"] svg, .small-subtags .k-tag[data-depth="3"] svg { width: 10px; height: 10px; }
 @media (hover: none) { .small-subtags .k-tag { min-height: 36px; } }
 
+/* ---------- Dragging a note with a finger ---------- */
+.k-touch-drag, .k-touch-drag * { -webkit-user-select: none !important; user-select: none !important; }
+
 /* ---------- Colors ---------- */
 html[data-look="quiet"] {
     --k-ground: #f4f4f2; --k-side: #f4f4f2; --k-raise: #ffffff; --k-field: #e9e9e6; --k-ink: #1f2023; --k-soft: #4b4d53; --k-mute: #6b6d74;
@@ -238,7 +241,7 @@ html[data-look="split"] {
         & .k-app[data-sidebar="open"] { --side: 16rem; }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-main { flex: 1 1 0; width: var(--list); border-right: 1px solid var(--k-line); }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-new { right: auto; left: calc(var(--side) + var(--list) - 72px); bottom: 20px; transition: none; }
-        & .k-app:not([data-view="graph"], [data-view="stats"]) .k-books { width: var(--list); border-right: 1px solid var(--k-line); }
+        & .k-app:not([data-view="graph"], [data-view="stats"]) :is(.k-books, .k-drops) { width: var(--list); border-right: 1px solid var(--k-line); }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar { width: var(--list); gap: 0; border-right: 1px solid var(--k-line); }
         & .k-app:not([data-view="graph"], [data-view="stats"]) .k-select-bar > button { flex: 1; min-width: 0; padding: 0 0.125rem; }
         & .k-pane { display: grid; place-items: center; position: fixed; left: calc(var(--side) + var(--list)); right: 0; top: 61px; bottom: 0; color: var(--k-mute); font-size: 1rem; }
